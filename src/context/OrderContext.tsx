@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import { CartItem } from './CartContext';
+import { insertOrder } from '../services/orders';
 
 export interface Order {
   id: string;
@@ -43,6 +44,7 @@ export function OrderProvider({ children }: { children: ReactNode }) {
       date: new Date().toISOString(),
     };
     setOrders(prev => [newOrder, ...prev]);
+    insertOrder(newOrder).catch(console.error);
   };
 
   const updateOrderStatus = (id: string, status: Order['status']) => {

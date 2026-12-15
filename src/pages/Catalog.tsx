@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PRODUCTS } from "../data/products";
+import { fetchProducts } from "../services/products";
 
 const CATEGORIES = ["Todos", "Jabones", "Perfumes", "Velas", "Cuidado Personal", "Esencias", "Ambiente"];
 
@@ -15,6 +16,7 @@ export function Catalog() {
   const [activeCategory, setActiveCategory] = useState(location.state?.category || "Todos");
   const [maxPrice, setMaxPrice] = useState<number>(5000);
   const [currentPage, setCurrentPage] = useState(1);
+  const [products, setProducts] = useState(PRODUCTS);
   const itemsPerPage = 4;
 
   useEffect(() => {
@@ -23,12 +25,16 @@ export function Catalog() {
     }
   }, [location.state]);
 
+  useEffect(() => {
+    fetchProducts().then(setProducts).catch(() => setProducts(PRODUCTS));
+  }, []);
+
   // Reset page to 1 when filters change
   useEffect(() => {
     setCurrentPage(1);
   }, [activeCategory, maxPrice]);
 
-  const filteredProducts = PRODUCTS.filter(product => {
+  const filteredProducts = products.filter(product => {
     const categoryMatch = activeCategory === "Todos" || product.category === activeCategory;
     const priceMatch = product.price <= maxPrice;
     return categoryMatch && priceMatch;
