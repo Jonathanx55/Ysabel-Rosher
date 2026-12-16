@@ -1,11 +1,49 @@
-import { Link, Outlet, useLocation } from "react-router-dom";
-import { LayoutDashboard, Users, ShoppingCart, Settings, ArrowLeft, Menu, X } from "lucide-react";
-import { useState } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { LayoutDashboard, Users, ShoppingCart, Settings, ArrowLeft, Menu, X, LogOut, Package } from "lucide-react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import { supabase } from "../lib/supabase";
 
 export function AdminLayout() {
+  const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const location = useLocation();
+
+  useEffect(() => {
+    const checkSession = async () => {
+      const { data } = await supabase.auth.getSession();
+      setIsAuthenticated(!!data.session);
+      setCheckingAuth(false);
+    };
+    checkSession();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      setIsAuthenticated(!!session);
+      if (event === 'SIGNED_OUT' || !session) {
+        navigate('/admin/login');
+      }
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
+  }, [navigate]);
+
+  if (checkingAuth) {
+    return null;
+  }
+
+  if (!isAuthenticated) {
+    navigate('/admin/login');
+    return null;
+  }
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    navigate('/admin/login');
+  };
 
   const toggleMenu = () => setIsMobileMenuOpen(!isMobileMenuOpen);
 
@@ -26,6 +64,9 @@ export function AdminLayout() {
         <Link to="/admin/orders" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
           <ShoppingCart size={16} /> Pedidos
         </Link>
+        <Link to="/admin/products" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
+          <Package size={16} /> Productos
+        </Link>
         <Link to="/admin/clients" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
           <Users size={16} /> Clientes
         </Link>
@@ -33,7 +74,10 @@ export function AdminLayout() {
           <Settings size={16} /> General
         </Link>
       </nav>
-      <div className="p-4 border-t border-white/10">
+      <div className="p-4 border-t border-white/10 mt-auto">
+        <button onClick={handleLogout} className="flex items-center gap-3 px-4 py-3 rounded-none text-white/50 hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
+          <LogOut size={16} /> Cerrar Sesión
+        </button>
         <Link to="/" className="flex items-center gap-3 px-4 py-3 rounded-none text-white/50 hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
           <ArrowLeft size={16} /> Volver a la Tienda
         </Link>
@@ -43,7 +87,6 @@ export function AdminLayout() {
 
   return (
     <div className="min-h-screen flex bg-white overflow-hidden">
-      {/* Mobile Header */}
       <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-black border-b border-gold-400/20 z-50 flex items-center justify-between px-4">
         <div className="flex items-center gap-3">
           <div translate="no" className="w-8 h-8 border border-gold-400 flex items-center justify-center bg-black text-gold-400 font-serif text-sm">
@@ -56,12 +99,10 @@ export function AdminLayout() {
         </button>
       </div>
 
-      {/* Desktop Sidebar */}
       <aside className="hidden md:flex w-64 bg-black text-white/70 flex-col border-r border-gold-400/20 z-40">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Sidebar */}
       <AnimatePresence>
         {isMobileMenuOpen && (
           <motion.aside

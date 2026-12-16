@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import { CartItem } from './CartContext';
-import { insertOrder } from '../services/orders';
+import { insertOrder, fetchOrders, updateOrderStatus } from '../services/orders';
 
 export interface Order {
   id: string;
@@ -28,14 +28,11 @@ interface OrderContextType {
 const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
 export function OrderProvider({ children }: { children: ReactNode }) {
-  const [orders, setOrders] = useState<Order[]>(() => {
-    const saved = localStorage.getItem('orders');
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [orders, setOrders] = useState<Order[]>([]);
 
   useEffect(() => {
-    localStorage.setItem('orders', JSON.stringify(orders));
-  }, [orders]);
+    fetchOrders().then(setOrders).catch(() => setOrders([]));
+  }, []);
 
   const addOrder = (orderData: Omit<Order, 'status' | 'date'>) => {
     const newOrder: Order = {
@@ -47,12 +44,13 @@ export function OrderProvider({ children }: { children: ReactNode }) {
     insertOrder(newOrder).catch(console.error);
   };
 
-  const updateOrderStatus = (id: string, status: Order['status']) => {
+  const handleUpdateOrderStatus = (id: string, status: Order['status']) => {
     setOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
+    updateOrderStatus(id, status).catch(console.error);
   };
 
   return (
-    <OrderContext.Provider value={{ orders, addOrder, updateOrderStatus }}>
+    <OrderContext.Provider value={{ orders, addOrder, updateOrderStatus: handleUpdateOrderStatus }}>
       {children}
     </OrderContext.Provider>
   );

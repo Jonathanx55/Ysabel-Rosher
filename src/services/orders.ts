@@ -28,3 +28,40 @@ export async function insertOrder(order: Order): Promise<void> {
   const { error: itemsError } = await supabase.from('order_items').insert(items);
   if (itemsError) throw itemsError;
 }
+
+export async function fetchOrders(): Promise<Order[]> {
+  const { data, error } = await supabase
+    .from('orders')
+    .select('*, order_items(*)')
+    .order('date', { ascending: false });
+
+  if (error) throw error;
+
+  return (data || []).map((row: any) => ({
+    id: row.id,
+    date: row.date,
+    client: {
+      firstName: row.client_first_name,
+      lastName: row.client_last_name,
+      email: row.client_email,
+      address: row.client_address,
+      city: row.client_city,
+      phone: row.client_phone,
+    },
+    status: row.status,
+    items: (row.order_items || []).map((item: any) => ({
+      id: item.product_id || 0,
+      name: item.name,
+      price: Number(item.price),
+      img: item.img,
+      quantity: item.quantity,
+    })),
+    total: Number(row.total),
+    paymentMethod: row.payment_method,
+  }));
+}
+
+export async function updateOrderStatus(orderId: string, status: Order['status']): Promise<void> {
+  const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
+  if (error) throw error;
+}

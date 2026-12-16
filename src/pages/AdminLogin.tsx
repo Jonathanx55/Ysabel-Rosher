@@ -1,18 +1,37 @@
-import React from "react";
+import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { supabase } from "../lib/supabase";
+
 const bgImage = "https://raw.githubusercontent.com/Jonathanx55/Ysabel-Rosher/main/src/assets/images/Fondo%20admin.png";
 
 export function AdminLogin() {
   const navigate = useNavigate();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    navigate('/admin/control');
+    setLoading(true);
+    setError("");
+
+    const form = e.currentTarget as HTMLFormElement;
+    const formData = new FormData(form);
+    const email = formData.get("email") as string;
+    const password = formData.get("password") as string;
+
+    const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+
+    if (authError) {
+      setError(authError.message);
+      setLoading(false);
+      return;
+    }
+
+    navigate("/admin/control");
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center relative py-12 px-4 sm:px-6 lg:px-8">
-      {/* Background Image with Overlay */}
       <div className="absolute inset-0 z-0">
         <img src={bgImage} alt="Background" className="w-full h-full object-cover" />
         <div className="absolute inset-0 bg-black/60"></div>
@@ -28,6 +47,11 @@ export function AdminLogin() {
             Acceso Administrador
           </p>
         </div>
+
+        {error && (
+          <div className="p-3 rounded text-xs text-red-700 bg-red-50 border border-red-200">{error}</div>
+        )}
+
         <form className="mt-8 space-y-6" onSubmit={handleLogin}>
           <div className="space-y-4">
             <div>
@@ -41,11 +65,12 @@ export function AdminLogin() {
           </div>
 
           <div>
-            <button type="submit" className="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-none text-white bg-black hover:bg-gold-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-black uppercase tracking-widest transition-colors duration-300">
-              Ingresar
+            <button type="submit" disabled={loading} className={`group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-none text-white uppercase tracking-widest transition-colors duration-300 ${loading ? 'opacity-50 cursor-not-allowed' : 'bg-black hover:bg-gold-500'}`}>
+              {loading ? "Ingresando..." : "Ingresar"}
             </button>
           </div>
         </form>
+
         <div className="text-center mt-6 pt-6 border-t border-black/10">
           <Link to="/" className="text-xs text-black/60 hover:text-gold-500 uppercase tracking-widest transition-colors">Volver a la tienda</Link>
         </div>

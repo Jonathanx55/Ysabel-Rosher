@@ -22,6 +22,7 @@ import { AdminControl } from "./pages/AdminControl";
 import { AdminConfig } from "./pages/AdminConfig";
 import { AdminClients } from "./pages/AdminClients";
 import { AdminOrders } from "./pages/AdminOrders";
+import { AdminProducts } from "./pages/AdminProducts";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -56,8 +57,9 @@ export default function App() {
               <Route path="/admin/dashboard" element={<AdminDashboard />} />
               <Route path="/admin/control" element={<AdminControl />} />
               <Route path="/admin/config" element={<AdminConfig />} />
-              <Route path="/admin/clients" element={<AdminClients />} />
-              <Route path="/admin/orders" element={<AdminOrders />} />
+            <Route path="/admin/clients" element={<AdminClients />} />
+            <Route path="/admin/orders" element={<AdminOrders />} />
+            <Route path="/admin/products" element={<AdminProducts />} />
             </Route>
           </Routes>
         </BrowserRouter>

@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { User, Menu, X, ShoppingCart } from "lucide-react";
+import { Menu, X, ShoppingCart } from "lucide-react";
 import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useCart } from "../context/CartContext";
@@ -41,9 +41,6 @@ export function UserLayout() {
                 </span>
               )}
             </button>
-            <Link to="/admin/login" className="text-sm font-medium text-black/70 hover:text-gold-500 uppercase tracking-widest transition-colors flex items-center gap-2">
-              <User size={16} /> Admin
-            </Link>
           </nav>
 
           <div className="md:hidden flex items-center gap-6">
@@ -74,9 +71,6 @@ export function UserLayout() {
                 <Link to="/catalog" onClick={() => setIsMobileMenuOpen(false)} className="text-sm font-medium text-black/70 hover:text-gold-500 uppercase tracking-widest transition-colors">Catálogo</Link>
                 <Link to="/about" onClick={() => setIsMobileMenuOpen(false)} className="text-sm font-medium text-black/70 hover:text-gold-500 uppercase tracking-widest transition-colors">Nosotros</Link>
                 <Link to="/contact" onClick={() => setIsMobileMenuOpen(false)} className="text-sm font-medium text-black/70 hover:text-gold-500 uppercase tracking-widest transition-colors">Contacto</Link>
-                <Link to="/admin/login" onClick={() => setIsMobileMenuOpen(false)} className="text-sm font-medium text-black/70 hover:text-gold-500 uppercase tracking-widest transition-colors flex items-center justify-center gap-2">
-                  <User size={16} /> Admin
-                </Link>
               </div>
             </motion.nav>
           )}

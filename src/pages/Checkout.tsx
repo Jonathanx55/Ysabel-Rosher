@@ -6,6 +6,9 @@ import { formatDOP } from '../utils/currency';
 import { CheckCircle2, ArrowLeft, CreditCard, Wallet } from 'lucide-react';
 import { motion } from 'motion/react';
 
+const PHONE_REGEX = /^(809|829|849)[0-9]{7}$/;
+const MAX_TEXT_LENGTH = 100;
+
 export function Checkout() {
   const { items, totalPrice, clearCart } = useCart();
   const { addOrder } = useOrders();
@@ -17,38 +20,103 @@ export function Checkout() {
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
-    email: '',
     address: '',
     city: '',
     phone: '',
     paymentMethod: 'transfer',
   });
 
+  const [errors, setErrors] = useState({
+    firstName: '',
+    lastName: '',
+    address: '',
+    city: '',
+    phone: '',
+  });
+
+  const [submitting, setSubmitting] = useState(false);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { id, name, value } = e.target;
+    const field = id || name;
     setFormData(prev => ({
       ...prev,
-      [id || name]: value
+      [field]: value
     }));
+    // Clear error on typing
+    if (errors[field as keyof typeof errors]) {
+      setErrors(prev => ({ ...prev, [field]: '' }));
+    }
+  };
+
+  const validateForm = (): boolean => {
+    const newErrors: Record<string, string> = {};
+    let hasError = false;
+
+    if (!formData.firstName.trim()) {
+      newErrors.firstName = 'El nombre es obligatorio';
+      hasError = true;
+    } else if (formData.firstName.trim().length > MAX_TEXT_LENGTH) {
+      newErrors.firstName = `Máximo ${MAX_TEXT_LENGTH} caracteres`;
+      hasError = true;
+    }
+
+    if (!formData.lastName.trim()) {
+      newErrors.lastName = 'Los apellidos son obligatorios';
+      hasError = true;
+    } else if (formData.lastName.trim().length > MAX_TEXT_LENGTH) {
+      newErrors.lastName = `Máximo ${MAX_TEXT_LENGTH} caracteres`;
+      hasError = true;
+    }
+
+    if (!formData.address.trim()) {
+      newErrors.address = 'La dirección es obligatoria';
+      hasError = true;
+    } else if (formData.address.trim().length > MAX_TEXT_LENGTH) {
+      newErrors.address = `Máximo ${MAX_TEXT_LENGTH} caracteres`;
+      hasError = true;
+    }
+
+    if (!formData.city.trim()) {
+      newErrors.city = 'La ciudad es obligatoria';
+      hasError = true;
+    } else if (formData.city.trim().length > MAX_TEXT_LENGTH) {
+      newErrors.city = `Máximo ${MAX_TEXT_LENGTH} caracteres`;
+      hasError = true;
+    }
+
+    if (!formData.phone.trim()) {
+      newErrors.phone = 'El teléfono es obligatorio';
+      hasError = true;
+    } else if (!PHONE_REGEX.test(formData.phone.trim())) {
+      newErrors.phone = 'Teléfono inválido (ej: 8091234567)';
+      hasError = true;
+    }
+
+    setErrors(newErrors as { firstName: string; lastName: string; address: string; city: string; phone: string });
+    return !hasError;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
+
+    if (!validateForm()) return;
+    setSubmitting(true);
+
     // Generar un ID de orden falso para la simulación
     const generatedOrder = Math.floor(10000 + Math.random() * 90000).toString();
     setOrderNumber(generatedOrder);
 
-    // Save order
+    // Save order con email por defecto para respetar NOT NULL en Supabase
     addOrder({
       id: `#${generatedOrder}`,
       client: {
-        firstName: formData.firstName,
-        lastName: formData.lastName,
-        email: formData.email,
-        address: formData.address,
-        city: formData.city,
-        phone: formData.phone,
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
+        email: 'sin-correo@ysabelrosher.local',
+        address: formData.address.trim(),
+        city: formData.city.trim(),
+        phone: formData.phone.trim(),
       },
       items: items,
       total: totalPrice,
@@ -67,18 +135,19 @@ export function Checkout() {
     message += `\n*Total a pagar:* ${formatDOP(totalPrice)}\n\n`;
     
     message += `*Datos de Envío:*\n`;
-    message += `Nombre: ${formData.firstName} ${formData.lastName}\n`;
-    message += `Teléfono: ${formData.phone}\n`;
-    message += `Dirección: ${formData.address}, ${formData.city}\n`;
+    message += `Nombre: ${formData.firstName.trim()} ${formData.lastName.trim()}\n`;
+    message += `Teléfono: ${formData.phone.trim()}\n`;
+    message += `Dirección: ${formData.address.trim()}, ${formData.city.trim()}\n`;
     message += `Método de pago: ${formData.paymentMethod === 'transfer' ? 'Transferencia Bancaria' : 'Efectivo a contraentrega'}`;
     
     // Redirigir a WhatsApp (usando el número de la tienda)
-    const phone = "18492102243";
+    const phone = import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
     const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
     setWhatsappLink(whatsappUrl);
     
     setIsSuccess(true);
     clearCart();
+    setSubmitting(false);
   };
 
   if (isSuccess) {
@@ -117,7 +186,7 @@ export function Checkout() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 overflow-x-hidden">
       <div className="mb-10">
         <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-xs uppercase tracking-widest text-black/60 hover:text-gold-500 transition-colors">
           <ArrowLeft size={16} /> Volver
@@ -136,15 +205,33 @@ export function Checkout() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label htmlFor="firstName" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Nombre</label>
-                  <input required type="text" id="firstName" value={formData.firstName} onChange={handleChange} className="w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors" />
+                  <input
+                    required
+                    type="text"
+                    id="firstName"
+                    maxLength={MAX_TEXT_LENGTH}
+                    value={formData.firstName}
+                    onChange={handleChange}
+                    className={`w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors ${errors.firstName ? 'border-red-500' : ''}`}
+                  />
+                  {errors.firstName && (
+                    <p className="text-xs text-red-600 mt-1">{errors.firstName}</p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="lastName" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Apellidos</label>
-                  <input required type="text" id="lastName" value={formData.lastName} onChange={handleChange} className="w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors" />
-                </div>
-                <div className="md:col-span-2">
-                  <label htmlFor="email" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Correo Electrónico</label>
-                  <input required type="email" id="email" value={formData.email} onChange={handleChange} className="w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors" />
+                  <input
+                    required
+                    type="text"
+                    id="lastName"
+                    maxLength={MAX_TEXT_LENGTH}
+                    value={formData.lastName}
+                    onChange={handleChange}
+                    className={`w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors ${errors.lastName ? 'border-red-500' : ''}`}
+                  />
+                  {errors.lastName && (
+                    <p className="text-xs text-red-600 mt-1">{errors.lastName}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -154,16 +241,49 @@ export function Checkout() {
               <div className="grid grid-cols-1 gap-6">
                 <div>
                   <label htmlFor="address" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Dirección</label>
-                  <input required type="text" id="address" value={formData.address} onChange={handleChange} className="w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors" />
+                  <input
+                    required
+                    type="text"
+                    id="address"
+                    maxLength={MAX_TEXT_LENGTH}
+                    value={formData.address}
+                    onChange={handleChange}
+                    className={`w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors ${errors.address ? 'border-red-500' : ''}`}
+                  />
+                  {errors.address && (
+                    <p className="text-xs text-red-600 mt-1">{errors.address}</p>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-6">
                   <div>
                     <label htmlFor="city" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Ciudad</label>
-                    <input required type="text" id="city" value={formData.city} onChange={handleChange} className="w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors" />
+                    <input
+                      required
+                      type="text"
+                      id="city"
+                      maxLength={MAX_TEXT_LENGTH}
+                      value={formData.city}
+                      onChange={handleChange}
+                      className={`w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors ${errors.city ? 'border-red-500' : ''}`}
+                    />
+                    {errors.city && (
+                      <p className="text-xs text-red-600 mt-1">{errors.city}</p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="phone" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Teléfono</label>
-                    <input required type="tel" id="phone" value={formData.phone} onChange={handleChange} className="w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors" />
+                    <input
+                      required
+                      type="tel"
+                      id="phone"
+                      maxLength={10}
+                      value={formData.phone}
+                      onChange={handleChange}
+                      className={`w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors ${errors.phone ? 'border-red-500' : ''}`}
+                    />
+                    {errors.phone && (
+                      <p className="text-xs text-red-600 mt-1">{errors.phone}</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -192,8 +312,12 @@ export function Checkout() {
               </div>
             </div>
 
-            <button type="submit" className="w-full bg-black text-white py-4 text-xs uppercase tracking-widest hover:bg-gold-500 hover:text-black transition-colors duration-300">
-              Confirmar Pedido vía WhatsApp ({formatDOP(totalPrice)})
+            <button
+              type="submit"
+              disabled={submitting}
+              className={`w-full py-4 text-xs uppercase tracking-widest transition-colors duration-300 ${submitting ? 'bg-stone-400 cursor-not-allowed' : 'bg-black text-white hover:bg-gold-500 hover:text-black'}`}
+            >
+              {submitting ? 'Procesando...' : `Confirmar Pedido vía WhatsApp (${formatDOP(totalPrice)})`}
             </button>
           </form>
         </div>
