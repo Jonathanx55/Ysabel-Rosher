@@ -34,14 +34,15 @@ export function OrderProvider({ children }: { children: ReactNode }) {
     fetchOrders().then(setOrders).catch(() => setOrders([]));
   }, []);
 
-  const addOrder = (orderData: Omit<Order, 'status' | 'date'>) => {
+  const addOrder = async (orderData: Omit<Order, 'status' | 'date'>) => {
     const newOrder: Order = {
       ...orderData,
       status: 'Procesando',
       date: new Date().toISOString(),
     };
     setOrders(prev => [newOrder, ...prev]);
-    insertOrder(newOrder).catch(console.error);
+    await insertOrder(newOrder).catch(console.error);
+    return newOrder;
   };
 
   const handleUpdateOrderStatus = (id: string, status: Order['status']) => {

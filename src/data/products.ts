@@ -19,6 +19,7 @@ export interface Product {
   img: string; // main image
   desc: string;
   media?: ProductMedia[]; // optional additional media
+  stock?: number;
 }
 
 export const PRODUCTS: Product[] = [

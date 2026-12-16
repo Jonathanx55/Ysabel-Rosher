@@ -1,5 +1,15 @@
 ﻿import { supabase } from '../lib/supabase';
-import { Product } from '../data/products';
+
+export interface Product {
+  id: number;
+  name: string;
+  price: number;
+  category: string;
+  img: string;
+  desc: string;
+  media?: any[];
+  stock?: number;
+}
 
 export async function fetchProducts(): Promise<Product[]> {
   const { data, error } = await supabase.from('products').select('*');
@@ -12,6 +22,7 @@ export async function fetchProducts(): Promise<Product[]> {
     img: row.img,
     desc: row.desc,
     media: row.media || undefined,
+    stock: row.stock ?? 0,
   }));
 }
 
@@ -54,6 +65,7 @@ export async function insertProduct(product: Omit<Product, 'id'> & { id: number 
     img: product.img,
     desc: product.desc,
     media: product.media || null,
+    stock: product.stock ?? 0,
   });
   if (error) throw error;
 }
@@ -68,6 +80,7 @@ export async function updateProduct(id: number, updates: Partial<Product>): Prom
       img: updates.img,
       desc: updates.desc,
       media: updates.media || null,
+      stock: updates.stock ?? 0,
     })
     .eq('id', id);
   if (error) throw error;
@@ -75,5 +88,13 @@ export async function updateProduct(id: number, updates: Partial<Product>): Prom
 
 export async function deleteProduct(id: number): Promise<void> {
   const { error } = await supabase.from('products').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function updateStock(id: number, stock: number): Promise<void> {
+  const { error } = await supabase
+    .from('products')
+    .update({ stock })
+    .eq('id', id);
   if (error) throw error;
 }

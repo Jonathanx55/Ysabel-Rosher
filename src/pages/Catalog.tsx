@@ -29,7 +29,6 @@ export function Catalog() {
     fetchProducts().then(setProducts).catch(() => setProducts(PRODUCTS));
   }, []);
 
-  // Reset page to 1 when filters change
   useEffect(() => {
     setCurrentPage(1);
   }, [activeCategory, maxPrice]);
@@ -47,7 +46,7 @@ export function Catalog() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 overflow-x-hidden">
       <div className="text-center mb-12">
         <h1 className="text-3xl font-serif text-black mb-4 uppercase tracking-widest">Colección Completa</h1>
         <div className="w-16 h-px bg-gold-400 mx-auto mb-4"></div>
@@ -93,51 +92,59 @@ export function Catalog() {
       {/* Product Grid */}
       <motion.div layout className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12 mb-16">
         <AnimatePresence mode="popLayout">
-          {paginatedProducts.map(product => (
-            <motion.div
-              key={product.id}
-              layout
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ duration: 0.3 }}
-            >
-              <Link to={`/product/${product.id}`} className="group block">
-                <div className="relative aspect-[4/5] mb-4 overflow-hidden bg-black/5">
-                  <img 
-                    src={product.img} 
-                    alt={product.name} 
-                    className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-                </div>
-                <h3 className="text-sm text-black font-medium tracking-wide mb-1 group-hover:text-gold-500 transition-colors line-clamp-1">{product.name}</h3>
-                <p className="text-black/70 text-sm font-light">{formatDOP(product.price)}</p>
-              </Link>
-            </motion.div>
-          ))}
+          {paginatedProducts.map(product => {
+            const isOutOfStock = (product.stock ?? 0) <= 0;
+            return (
+              <motion.div
+                key={product.id}
+                layout
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                transition={{ duration: 0.3 }}
+              >
+                <Link to={`/product/${product.id}`} className="group block">
+                  <div className="relative aspect-[4/5] mb-4 overflow-hidden bg-black/5">
+                    <img 
+                      src={product.img} 
+                      alt={product.name} 
+                      className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                    {isOutOfStock && (
+                      <div className="absolute top-2 right-2">
+                        <span className="px-2 py-1 rounded text-[10px] font-medium text-white bg-red-600 uppercase tracking-wider">Agotado</span>
+                      </div>
+                    )}
+                  </div>
+                  <h3 className={`text-sm font-medium tracking-wide mb-1 group-hover:text-gold-500 transition-colors line-clamp-1 ${isOutOfStock ? 'text-stone-500' : 'text-black'}`}>{product.name}</h3>
+                  <p className={`text-sm font-light ${isOutOfStock ? 'text-stone-400' : 'text-black/70'}`}>{formatDOP(product.price)}</p>
+                </Link>
+              </motion.div>
+            );
+          })}
         </AnimatePresence>
       </motion.div>
 
       {/* Pagination Controls */}
       {totalPages > 1 && (
-        <div className="flex justify-center items-center gap-4 mt-8">
+        <div className="flex justify-center items-center gap-4 mt-8 overflow-x-auto">
           <button 
             onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
             disabled={currentPage === 1}
-            className="p-2 border border-black/10 disabled:opacity-30 hover:border-gold-400 hover:text-gold-500 transition-colors"
+            className="p-2 border border-black/10 disabled:opacity-30 hover:border-gold-400 hover:text-gold-500 transition-colors whitespace-nowrap"
           >
             <ChevronLeft size={20} />
           </button>
           
-          <div className="flex gap-2">
+          <div className="flex gap-2 overflow-x-auto pb-1">
             {Array.from({ length: totalPages }).map((_, index) => {
               const pageNumber = index + 1;
               return (
                 <button
                   key={pageNumber}
                   onClick={() => setCurrentPage(pageNumber)}
-                  className={`w-10 h-10 flex items-center justify-center text-xs border transition-colors duration-300 ${
+                  className={`w-10 h-10 flex items-center justify-center text-xs border transition-colors duration-300 whitespace-nowrap ${
                     currentPage === pageNumber
                       ? 'bg-black text-gold-400 border-black'
                       : 'bg-white text-black/70 border-black/10 hover:border-gold-400'
@@ -152,7 +159,7 @@ export function Catalog() {
           <button 
             onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
             disabled={currentPage === totalPages}
-            className="p-2 border border-black/10 disabled:opacity-30 hover:border-gold-400 hover:text-gold-500 transition-colors"
+            className="p-2 border border-black/10 disabled:opacity-30 hover:border-gold-400 hover:text-gold-500 transition-colors whitespace-nowrap"
           >
             <ChevronRight size={20} />
           </button>

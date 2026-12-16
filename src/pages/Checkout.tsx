@@ -5,6 +5,7 @@ import { useOrders } from '../context/OrderContext';
 import { formatDOP } from '../utils/currency';
 import { CheckCircle2, ArrowLeft, CreditCard, Wallet } from 'lucide-react';
 import { motion } from 'motion/react';
+import { fetchProducts, updateStock } from '../services/products';
 
 const PHONE_REGEX = /^(809|829|849)[0-9]{7}$/;
 const MAX_TEXT_LENGTH = 100;
@@ -43,7 +44,6 @@ export function Checkout() {
       ...prev,
       [field]: value
     }));
-    // Clear error on typing
     if (errors[field as keyof typeof errors]) {
       setErrors(prev => ({ ...prev, [field]: '' }));
     }
@@ -97,57 +97,71 @@ export function Checkout() {
     return !hasError;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!validateForm()) return;
     setSubmitting(true);
 
-    // Generar un ID de orden falso para la simulación
     const generatedOrder = Math.floor(10000 + Math.random() * 90000).toString();
     setOrderNumber(generatedOrder);
 
-    // Save order con email por defecto para respetar NOT NULL en Supabase
-    addOrder({
-      id: `#${generatedOrder}`,
-      client: {
-        firstName: formData.firstName.trim(),
-        lastName: formData.lastName.trim(),
-        email: 'sin-correo@ysabelrosher.local',
-        address: formData.address.trim(),
-        city: formData.city.trim(),
-        phone: formData.phone.trim(),
-      },
-      items: items,
-      total: totalPrice,
-      paymentMethod: formData.paymentMethod,
-    });
+    try {
+      // Guardar orden
+      await addOrder({
+        id: `#${generatedOrder}`,
+        client: {
+          firstName: formData.firstName.trim(),
+          lastName: formData.lastName.trim(),
+          email: 'sin-correo@ysabelrosher.local',
+          address: formData.address.trim(),
+          city: formData.city.trim(),
+          phone: formData.phone.trim(),
+        },
+        items: items,
+        total: totalPrice,
+        paymentMethod: formData.paymentMethod,
+      });
 
-    // Preparar mensaje para WhatsApp
-    let message = `¡Hola! Me gustaría realizar un pedido (Orden #${generatedOrder}):\n\n`;
-    
-    items.forEach(item => {
-      message += `- ${item.quantity}x ${item.name} (${formatDOP(item.price * item.quantity)})\n`;
-    });
-    
-    message += `\n*Subtotal:* ${formatDOP(totalPrice)}`;
-    message += `\n*Envío:* Gratis`;
-    message += `\n*Total a pagar:* ${formatDOP(totalPrice)}\n\n`;
-    
-    message += `*Datos de Envío:*\n`;
-    message += `Nombre: ${formData.firstName.trim()} ${formData.lastName.trim()}\n`;
-    message += `Teléfono: ${formData.phone.trim()}\n`;
-    message += `Dirección: ${formData.address.trim()}, ${formData.city.trim()}\n`;
-    message += `Método de pago: ${formData.paymentMethod === 'transfer' ? 'Transferencia Bancaria' : 'Efectivo a contraentrega'}`;
-    
-    // Redirigir a WhatsApp (usando el número de la tienda)
-    const phone = import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
-    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-    setWhatsappLink(whatsappUrl);
-    
-    setIsSuccess(true);
-    clearCart();
-    setSubmitting(false);
+      // Restar stock de cada producto comprado en Supabase
+      try {
+        const allProducts = await fetchProducts();
+        for (const item of items) {
+          const product = allProducts.find(p => p.id === item.id);
+          if (product) {
+            const newStock = Math.max(0, (product.stock ?? 0) - item.quantity);
+            await updateStock(item.id, newStock);
+          }
+        }
+      } catch (stockErr) {
+        console.error('Error actualizando stock:', stockErr);
+      }
+
+      // Preparar mensaje para WhatsApp
+      let message = `¡Hola! Me gustaría realizar un pedido (Orden #${generatedOrder}):\n\n`;
+      items.forEach(item => {
+        message += `- ${item.quantity}x ${item.name} (${formatDOP(item.price * item.quantity)})\n`;
+      });
+      message += `\n*Subtotal:* ${formatDOP(totalPrice)}`;
+      message += `\n*Envío:* Gratis`;
+      message += `\n*Total a pagar:* ${formatDOP(totalPrice)}\n\n`;
+      message += `*Datos de Envío:*\n`;
+      message += `Nombre: ${formData.firstName.trim()} ${formData.lastName.trim()}\n`;
+      message += `Teléfono: ${formData.phone.trim()}\n`;
+      message += `Dirección: ${formData.address.trim()}, ${formData.city.trim()}\n`;
+      message += `Método de pago: ${formData.paymentMethod === 'transfer' ? 'Transferencia Bancaria' : 'Efectivo a contraentrega'}`;
+
+      const phone = import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
+      const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+      setWhatsappLink(whatsappUrl);
+
+      setIsSuccess(true);
+      clearCart();
+    } catch (err) {
+      console.error('Error procesando pedido:', err);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (isSuccess) {
@@ -194,7 +208,6 @@ export function Checkout() {
       </div>
       
       <div className="flex flex-col lg:flex-row gap-16">
-        {/* Formulario */}
         <div className="flex-1">
           <h1 className="text-3xl font-serif text-black uppercase tracking-widest mb-2">Finalizar Compra</h1>
           <div className="w-16 h-px bg-gold-400 mb-10"></div>
@@ -322,7 +335,6 @@ export function Checkout() {
           </form>
         </div>
         
-        {/* Resumen */}
         <div className="w-full lg:w-96">
           <div className="bg-black/5 p-8 border border-black/10 sticky top-24">
             <h2 className="text-sm font-medium text-black uppercase tracking-widest border-b border-black/10 pb-4 mb-6">Resumen del Pedido</h2>
