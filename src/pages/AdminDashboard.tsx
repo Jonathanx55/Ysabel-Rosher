@@ -13,7 +13,9 @@ export function AdminDashboard() {
     });
   };
 
-  const totalSales = orders.filter(o => o.status === 'Completado').reduce((acc, order) => acc + order.total, 0);
+  const totalSales = orders
+    .filter(o => o.status === 'Pagado' || o.status === 'Completado')
+    .reduce((acc, order) => acc + order.total, 0);
   const totalOrders = orders.length;
 
   return (
@@ -33,7 +35,7 @@ export function AdminDashboard() {
             </div>
             <span className="text-sm font-medium text-emerald-600 flex items-center"><ArrowUpRight size={16} /></span>
           </div>
-          <h3 className="text-stone-500 text-sm font-medium mb-1">Ventas Totales (Completadas)</h3>
+          <h3 className="text-stone-500 text-sm font-medium mb-1">Ventas Confirmadas</h3>
           <p className="text-2xl font-semibold text-stone-900">{formatDOP(totalSales)}</p>
         </div>
         
@@ -87,7 +89,7 @@ export function AdminDashboard() {
                     <td className="py-4">
                       <span className={`px-2 py-1 rounded-full text-xs font-medium ${
                         order.status === 'Completado' ? 'bg-emerald-100 text-emerald-700' :
-                        order.status === 'Enviado' ? 'bg-blue-100 text-blue-700' :
+                        order.status === 'Pagado' ? 'bg-emerald-100 text-emerald-700' :
                         order.status === 'Procesando' ? 'bg-amber-100 text-amber-700' :
                         'bg-red-100 text-red-700'
                       }`}>

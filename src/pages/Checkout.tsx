@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useOrders } from '../context/OrderContext';
@@ -6,17 +6,86 @@ import { formatDOP } from '../utils/currency';
 import { CheckCircle2, ArrowLeft, CreditCard, Wallet } from 'lucide-react';
 import { motion } from 'motion/react';
 import { fetchProducts, updateStock } from '../services/products';
+import { supabase } from '../lib/supabase';
 
 const PHONE_REGEX = /^(809|829|849)[0-9]{7}$/;
 const MAX_TEXT_LENGTH = 100;
+const STRIPE_CHECKOUT_DATA_KEY = 'stripeCheckoutData';
+const BANK_ACCOUNT_NUMBER = '800-123456-7';
+const DOMINICAN_PROVINCES = [
+  'Azua',
+  'Bahoruco',
+  'Barahona',
+  'Dajabón',
+  'Distrito Nacional',
+  'Duarte',
+  'El Seibo',
+  'Elías Piña',
+  'Espaillat',
+  'Hato Mayor',
+  'Hermanas Mirabal',
+  'Independencia',
+  'La Altagracia',
+  'La Romana',
+  'La Vega',
+  'María Trinidad Sánchez',
+  'Monseñor Nouel',
+  'Monte Cristi',
+  'Monte Plata',
+  'Pedernales',
+  'Peravia',
+  'Puerto Plata',
+  'Samaná',
+  'San Cristóbal',
+  'San José de Ocoa',
+  'San Juan',
+  'San Pedro de Macorís',
+  'Sánchez Ramírez',
+  'Santiago',
+  'Santiago Rodríguez',
+  'Santo Domingo',
+  'Valverde',
+];
+
+function formatPhoneNumber(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 10);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+}
+
+interface StripeCheckoutData {
+  orderId: string;
+  formData: {
+    firstName: string;
+    lastName: string;
+    address: string;
+    city: string;
+    phone: string;
+    paymentMethod: string;
+  };
+  items: Array<{
+    id: number;
+    name: string;
+    price: number;
+    img: string;
+    quantity: number;
+  }>;
+  total: number;
+}
 
 export function Checkout() {
   const { items, totalPrice, clearCart } = useCart();
   const { addOrder } = useOrders();
   const navigate = useNavigate();
   const [isSuccess, setIsSuccess] = useState(false);
+  const [successfulPaymentMethod, setSuccessfulPaymentMethod] = useState('');
   const [orderNumber, setOrderNumber] = useState<string>('');
   const [whatsappLink, setWhatsappLink] = useState<string>('');
+  const [paymentCanceled, setPaymentCanceled] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
+  const [accountCopied, setAccountCopied] = useState(false);
+  const handledStripeReturn = useRef(false);
 
   const [formData, setFormData] = useState({
     firstName: '',
@@ -37,12 +106,108 @@ export function Checkout() {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCopyAccount = async () => {
+    try {
+      await navigator.clipboard.writeText(BANK_ACCOUNT_NUMBER);
+      setAccountCopied(true);
+      window.setTimeout(() => setAccountCopied(false), 2000);
+    } catch (error) {
+      console.error('No se pudo copiar el número de cuenta:', error);
+    }
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const returnedOrderId = params.get('order_id');
+
+    if (params.get('success') === 'true' && returnedOrderId) {
+      if (handledStripeReturn.current) return;
+      handledStripeReturn.current = true;
+
+      const completeStripePayment = async () => {
+        let paymentConfirmed = false;
+        let paidItems: StripeCheckoutData['items'] = [];
+        try {
+          const savedCheckoutData = sessionStorage.getItem(STRIPE_CHECKOUT_DATA_KEY);
+          if (!savedCheckoutData) {
+            throw new Error('No se encontraron los datos temporales del pago');
+          }
+
+          const checkoutData = JSON.parse(savedCheckoutData) as StripeCheckoutData;
+          if (checkoutData.orderId !== returnedOrderId) {
+            throw new Error('La orden devuelta por Stripe no coincide');
+          }
+          paidItems = checkoutData.items;
+
+          await addOrder({
+            id: checkoutData.orderId,
+            client: {
+              firstName: checkoutData.formData.firstName,
+              lastName: checkoutData.formData.lastName,
+              email: 'sin-correo@ysabelrosher.local',
+              address: checkoutData.formData.address,
+              city: checkoutData.formData.city,
+              phone: checkoutData.formData.phone,
+            },
+            items: checkoutData.items,
+            total: checkoutData.total,
+            paymentMethod: checkoutData.formData.paymentMethod,
+            status: 'Pagado',
+          });
+          paymentConfirmed = true;
+
+          const phone = import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
+          const message = `¡Hola! Quiero enviar el comprobante de pago de la orden ${returnedOrderId}.`;
+          setWhatsappLink(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`);
+          setOrderNumber(returnedOrderId.replace(/^#/, ''));
+          setSuccessfulPaymentMethod('stripe');
+          setIsSuccess(true);
+          clearCart();
+          sessionStorage.removeItem(STRIPE_CHECKOUT_DATA_KEY);
+          window.history.replaceState({}, '', '/checkout');
+        } catch (error) {
+          console.error('Error completando el pago:', error);
+          setPaymentError('No pudimos confirmar el pago. Contacta con nosotros por WhatsApp.');
+        }
+
+        if (paymentConfirmed) {
+          try {
+            const allProducts = await fetchProducts();
+
+            for (const item of paidItems) {
+              const product = allProducts.find(p => p.id === item.id);
+              if (product) {
+                const newStock = Math.max(0, (product.stock ?? 0) - item.quantity);
+                await updateStock(item.id, newStock);
+              }
+            }
+          } catch (error) {
+            console.error('Error actualizando el stock:', error);
+          }
+        }
+      };
+
+      completeStripePayment();
+    } else if (params.get('canceled') === 'true') {
+      if (handledStripeReturn.current) return;
+      handledStripeReturn.current = true;
+      setPaymentCanceled(true);
+      sessionStorage.removeItem(STRIPE_CHECKOUT_DATA_KEY);
+      window.history.replaceState({}, '', '/checkout');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { id, name, value } = e.target;
     const field = id || name;
+    const nextValue = field === 'phone'
+      ? formatPhoneNumber(value)
+      : value;
+
     setFormData(prev => ({
       ...prev,
-      [field]: value
+      [field]: nextValue
     }));
     if (errors[field as keyof typeof errors]) {
       setErrors(prev => ({ ...prev, [field]: '' }));
@@ -88,8 +253,8 @@ export function Checkout() {
     if (!formData.phone.trim()) {
       newErrors.phone = 'El teléfono es obligatorio';
       hasError = true;
-    } else if (!PHONE_REGEX.test(formData.phone.trim())) {
-      newErrors.phone = 'Teléfono inválido (ej: 8091234567)';
+    } else if (!PHONE_REGEX.test(formData.phone.replace(/\D/g, ''))) {
+      newErrors.phone = 'Teléfono inválido (ej: 809-555-1234)';
       hasError = true;
     }
 
@@ -107,38 +272,49 @@ export function Checkout() {
     setOrderNumber(generatedOrder);
 
     try {
-      // Guardar orden
-      await addOrder({
-        id: `#${generatedOrder}`,
-        client: {
-          firstName: formData.firstName.trim(),
-          lastName: formData.lastName.trim(),
-          email: 'sin-correo@ysabelrosher.local',
-          address: formData.address.trim(),
-          city: formData.city.trim(),
-          phone: formData.phone.trim(),
-        },
-        items: items,
-        total: totalPrice,
-        paymentMethod: formData.paymentMethod,
-      });
+      if (formData.paymentMethod === 'stripe') {
+        const orderId = `#${generatedOrder}`;
+        sessionStorage.setItem(STRIPE_CHECKOUT_DATA_KEY, JSON.stringify({
+          orderId,
+          formData: {
+            ...formData,
+            firstName: formData.firstName.trim(),
+            lastName: formData.lastName.trim(),
+            address: formData.address.trim(),
+            city: formData.city.trim(),
+            phone: formData.phone.trim(),
+          },
+          items,
+          total: totalPrice,
+        }));
 
-      // Restar stock de cada producto comprado en Supabase
-      try {
-        const allProducts = await fetchProducts();
-        for (const item of items) {
-          const product = allProducts.find(p => p.id === item.id);
-          if (product) {
-            const newStock = Math.max(0, (product.stock ?? 0) - item.quantity);
-            await updateStock(item.id, newStock);
-          }
-        }
-      } catch (stockErr) {
-        console.error('Error actualizando stock:', stockErr);
+        const { data, error } = await supabase.functions.invoke<{ url: string }>(
+          'create-checkout-session',
+          {
+            body: {
+              items: items.map(item => ({
+                name: item.name,
+                price: item.price,
+                quantity: item.quantity,
+                img: item.img,
+              })),
+              orderId,
+              originUrl: window.location.origin,
+            },
+          },
+        );
+
+        if (error) throw error;
+        if (!data?.url) throw new Error('Stripe no devolvió una URL de pago');
+
+        window.location.assign(data.url);
+        return;
       }
 
-      // Preparar mensaje para WhatsApp
-      let message = `¡Hola! Me gustaría realizar un pedido (Orden #${generatedOrder}):\n\n`;
+      const isCashPayment = formData.paymentMethod === 'cash';
+      let message = isCashPayment
+        ? '¡Hola! Quiero coordinar un pedido con pago contra entrega:\n\n'
+        : `¡Hola! Me gustaría realizar un pedido (Orden #${generatedOrder}):\n\n`;
       items.forEach(item => {
         message += `- ${item.quantity}x ${item.name} (${formatDOP(item.price * item.quantity)})\n`;
       });
@@ -149,12 +325,37 @@ export function Checkout() {
       message += `Nombre: ${formData.firstName.trim()} ${formData.lastName.trim()}\n`;
       message += `Teléfono: ${formData.phone.trim()}\n`;
       message += `Dirección: ${formData.address.trim()}, ${formData.city.trim()}\n`;
-      message += `Método de pago: ${formData.paymentMethod === 'transfer' ? 'Transferencia Bancaria' : 'Efectivo a contraentrega'}`;
+      message += `Método de pago: ${isCashPayment ? 'Efectivo a contraentrega' : 'Transferencia Bancaria'}`;
 
       const phone = import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
       const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
       setWhatsappLink(whatsappUrl);
 
+      if (isCashPayment) {
+        setSuccessfulPaymentMethod('cash');
+        setIsSuccess(true);
+        clearCart();
+        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      await addOrder({
+        id: `#${generatedOrder}`,
+        client: {
+          firstName: formData.firstName.trim(),
+          lastName: formData.lastName.trim(),
+          email: 'sin-correo@ysabelrosher.local',
+          address: formData.address.trim(),
+          city: formData.city.trim(),
+          phone: formData.phone.trim(),
+        },
+        items,
+        total: totalPrice,
+        paymentMethod: formData.paymentMethod,
+        status: 'Procesando',
+      });
+
+      setSuccessfulPaymentMethod(formData.paymentMethod);
       setIsSuccess(true);
       clearCart();
     } catch (err) {
@@ -169,10 +370,20 @@ export function Checkout() {
       <div className="max-w-2xl mx-auto px-4 py-32 text-center">
         <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.5 }} className="flex flex-col items-center">
           <CheckCircle2 size={64} className="text-gold-500 mb-6" />
-          <h1 className="text-3xl font-serif text-black uppercase tracking-widest mb-4">¡Gracias por tu compra!</h1>
-          <p className="text-black text-lg font-medium mb-2">Orden #{orderNumber}</p>
+          <h1 className="text-3xl font-serif text-black uppercase tracking-widest mb-4">
+            {successfulPaymentMethod === 'cash'
+              ? 'Coordina tu pedido por WhatsApp'
+              : '¡Gracias por tu pedido!'}
+          </h1>
+          {successfulPaymentMethod !== 'cash' && (
+            <p className="text-black text-lg font-medium mb-2">Orden #{orderNumber}</p>
+          )}
           <p className="text-black/70 font-light mb-8">
-            Tu pedido ha sido registrado. Haz clic en el siguiente botón para enviar tu pedido por WhatsApp y {formData.paymentMethod === 'transfer' ? 'enviar el comprobante de transferencia' : 'coordinar la entrega'}.
+            {successfulPaymentMethod === 'cash'
+              ? 'Tu pedido aún no está confirmado. Envía los detalles por WhatsApp para coordinar el pago contra entrega.'
+              : successfulPaymentMethod === 'stripe'
+                ? 'Tu pago ha sido confirmado. Haz clic en el siguiente botón para enviar tu comprobante por WhatsApp.'
+                : 'Tu pedido ha sido registrado. Haz clic en el siguiente botón para enviar el comprobante de transferencia por WhatsApp.'}
           </p>
           <div className="flex flex-col gap-4 sm:flex-row justify-center w-full max-w-sm">
             <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="w-full bg-green-500 text-white px-8 py-4 rounded-none text-xs uppercase tracking-widest hover:bg-green-600 transition-colors duration-300 text-center font-bold">
@@ -206,6 +417,12 @@ export function Checkout() {
           <ArrowLeft size={16} /> Volver
         </button>
       </div>
+
+      {paymentCanceled && (
+        <p className="mb-8 text-sm text-amber-700 bg-amber-50 border border-amber-200 p-4">
+          El pago fue cancelado. Tus productos siguen en el carrito; puedes volver a intentarlo.
+        </p>
+      )}
       
       <div className="flex flex-col lg:flex-row gap-16">
         <div className="flex-1">
@@ -269,16 +486,19 @@ export function Checkout() {
                 </div>
                 <div className="grid grid-cols-2 gap-6">
                   <div>
-                    <label htmlFor="city" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Ciudad</label>
-                    <input
+                    <label htmlFor="city" className="block text-xs font-medium text-black uppercase tracking-widest mb-2">Provincia</label>
+                    <select
                       required
-                      type="text"
                       id="city"
-                      maxLength={MAX_TEXT_LENGTH}
                       value={formData.city}
                       onChange={handleChange}
                       className={`w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors ${errors.city ? 'border-red-500' : ''}`}
-                    />
+                    >
+                      <option value="">Selecciona una provincia</option>
+                      {DOMINICAN_PROVINCES.map(province => (
+                        <option key={province} value={province}>{province}</option>
+                      ))}
+                    </select>
                     {errors.city && (
                       <p className="text-xs text-red-600 mt-1">{errors.city}</p>
                     )}
@@ -289,7 +509,7 @@ export function Checkout() {
                       required
                       type="tel"
                       id="phone"
-                      maxLength={10}
+                      maxLength={12}
                       value={formData.phone}
                       onChange={handleChange}
                       className={`w-full border border-black/10 bg-black/5 rounded-none px-4 py-3 focus:outline-none focus:bg-white focus:ring-1 focus:ring-gold-400 transition-colors ${errors.phone ? 'border-red-500' : ''}`}
@@ -314,6 +534,36 @@ export function Checkout() {
                   </div>
                 </label>
 
+                {formData.paymentMethod === 'transfer' && (
+                  <div className="border border-black/10 bg-black/[0.02] p-5 space-y-3">
+                    <p className="text-xs font-medium text-black uppercase tracking-widest">
+                      Datos bancarios
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-black/70">
+                      <p><span className="font-medium text-black">Banco:</span> Banco Popular</p>
+                      <p><span className="font-medium text-black">Tipo:</span> Ahorros</p>
+                      <p><span className="font-medium text-black">Titular:</span> Ysabel Rosher</p>
+                      <p><span className="font-medium text-black">Cuenta:</span> {BANK_ACCOUNT_NUMBER}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyAccount}
+                      className="w-full sm:w-auto px-5 py-2 bg-black text-white text-xs uppercase tracking-widest hover:bg-gold-500 hover:text-black transition-colors"
+                    >
+                      {accountCopied ? '¡Copiado!' : 'Copiar cuenta'}
+                    </button>
+                  </div>
+                )}
+
+                <label className={`flex items-center p-4 border cursor-pointer transition-colors ${formData.paymentMethod === 'stripe' ? 'border-gold-400 bg-gold-400/5' : 'border-black/10 hover:bg-black/5'}`}>
+                  <input type="radio" name="paymentMethod" value="stripe" checked={formData.paymentMethod === 'stripe'} onChange={handleChange} className="sr-only" />
+                  <CreditCard className={`mr-4 ${formData.paymentMethod === 'stripe' ? 'text-gold-500' : 'text-black/40'}`} />
+                  <div>
+                    <p className="text-sm font-medium text-black uppercase tracking-widest">Tarjeta (Stripe)</p>
+                    <p className="text-xs text-black/60 font-light mt-1">Pago seguro con tarjeta en modo prueba</p>
+                  </div>
+                </label>
+
                 <label className={`flex items-center p-4 border cursor-pointer transition-colors ${formData.paymentMethod === 'cash' ? 'border-gold-400 bg-gold-400/5' : 'border-black/10 hover:bg-black/5'}`}>
                   <input type="radio" name="paymentMethod" value="cash" checked={formData.paymentMethod === 'cash'} onChange={handleChange} className="sr-only" />
                   <Wallet className={`mr-4 ${formData.paymentMethod === 'cash' ? 'text-gold-500' : 'text-black/40'}`} />
@@ -330,8 +580,18 @@ export function Checkout() {
               disabled={submitting}
               className={`w-full py-4 text-xs uppercase tracking-widest transition-colors duration-300 ${submitting ? 'bg-stone-400 cursor-not-allowed' : 'bg-black text-white hover:bg-gold-500 hover:text-black'}`}
             >
-              {submitting ? 'Procesando...' : `Confirmar Pedido vía WhatsApp (${formatDOP(totalPrice)})`}
+              {submitting
+                ? 'Procesando...'
+                : formData.paymentMethod === 'stripe'
+                  ? `Pagar con Tarjeta (${formatDOP(totalPrice)})`
+                  : `Confirmar Pedido vía WhatsApp (${formatDOP(totalPrice)})`}
             </button>
+
+            {paymentError && (
+              <p className="text-sm text-red-700 bg-red-50 border border-red-200 p-4">
+                {paymentError}
+              </p>
+            )}
           </form>
         </div>
         

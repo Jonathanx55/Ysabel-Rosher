@@ -48,7 +48,7 @@ export async function fetchOrders(): Promise<Order[]> {
       city: row.client_city,
       phone: row.client_phone,
     },
-    status: row.status,
+    status: normalizeOrderStatus(row.status),
     items: (row.order_items || []).map((item: any) => ({
       id: item.product_id || 0,
       name: item.name,
@@ -59,6 +59,16 @@ export async function fetchOrders(): Promise<Order[]> {
     total: Number(row.total),
     paymentMethod: row.payment_method,
   }));
+}
+
+function normalizeOrderStatus(status: string): Order['status'] {
+  if (status === 'Pendiente de Pago') return 'Procesando';
+  if (status === 'Enviado') return 'Pagado';
+  if (status === 'Procesando' || status === 'Pagado' ||
+      status === 'Completado' || status === 'Cancelado') {
+    return status;
+  }
+  return 'Procesando';
 }
 
 export async function updateOrderStatus(orderId: string, status: Order['status']): Promise<void> {

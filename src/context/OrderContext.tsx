@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import { CartItem } from './CartContext';
 import { insertOrder, fetchOrders, updateOrderStatus } from '../services/orders';
+import { supabase } from '../lib/supabase';
 
 export interface Order {
   id: string;
@@ -13,7 +14,7 @@ export interface Order {
     city: string;
     phone: string;
   };
-  status: 'Procesando' | 'Enviado' | 'Completado' | 'Cancelado';
+  status: 'Procesando' | 'Pagado' | 'Completado' | 'Cancelado';
   items: CartItem[];
   total: number;
   paymentMethod: string;
@@ -21,8 +22,8 @@ export interface Order {
 
 interface OrderContextType {
   orders: Order[];
-  addOrder: (order: Omit<Order, 'status' | 'date'>) => void;
-  updateOrderStatus: (id: string, status: Order['status']) => void;
+  addOrder: (order: Omit<Order, 'date'>) => Promise<Order>;
+  updateOrderStatus: (id: string, status: Order['status']) => Promise<void>;
 }
 
 const OrderContext = createContext<OrderContextType | undefined>(undefined);
@@ -31,23 +32,47 @@ export function OrderProvider({ children }: { children: ReactNode }) {
   const [orders, setOrders] = useState<Order[]>([]);
 
   useEffect(() => {
-    fetchOrders().then(setOrders).catch(() => setOrders([]));
+    let isMounted = true;
+
+    const reloadOrders = async () => {
+      try {
+        const latestOrders = await fetchOrders();
+        if (isMounted) setOrders(latestOrders);
+      } catch (error) {
+        console.error('Error cargando pedidos:', error);
+      }
+    };
+
+    reloadOrders();
+
+    const channel = supabase
+      .channel('orders-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders' },
+        reloadOrders,
+      )
+      .subscribe();
+
+    return () => {
+      isMounted = false;
+      supabase.removeChannel(channel);
+    };
   }, []);
 
-  const addOrder = async (orderData: Omit<Order, 'status' | 'date'>) => {
+  const addOrder = async (orderData: Omit<Order, 'date'>) => {
     const newOrder: Order = {
       ...orderData,
-      status: 'Procesando',
       date: new Date().toISOString(),
     };
+    await insertOrder(newOrder);
     setOrders(prev => [newOrder, ...prev]);
-    await insertOrder(newOrder).catch(console.error);
     return newOrder;
   };
 
-  const handleUpdateOrderStatus = (id: string, status: Order['status']) => {
+  const handleUpdateOrderStatus = async (id: string, status: Order['status']) => {
+    await updateOrderStatus(id, status);
     setOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
-    updateOrderStatus(id, status).catch(console.error);
   };
 
   return (

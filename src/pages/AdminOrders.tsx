@@ -1,10 +1,14 @@
 import { Link } from "react-router-dom";
+import { useRef, useState } from "react";
 import { Search, Filter, Eye } from "lucide-react";
-import { useOrders, Order } from "../context/OrderContext";
+import { useOrders } from "../context/OrderContext";
 import { formatDOP } from "../utils/currency";
+import { fetchProducts, updateStock } from "../services/products";
 
 export function AdminOrders() {
   const { orders, updateOrderStatus } = useOrders();
+  const processingOrderIds = useRef(new Set<string>());
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
 
   const formatDate = (isoString: string) => {
     const date = new Date(isoString);
@@ -14,8 +18,37 @@ export function AdminOrders() {
     });
   };
 
-  const handleStatusChange = (id: string, newStatus: Order['status']) => {
-    updateOrderStatus(id, newStatus);
+  const handleMarkCompleted = async (id: string) => {
+    if (processingOrderIds.current.has(id)) return;
+    processingOrderIds.current.add(id);
+    setUpdatingOrderId(id);
+
+    const order = orders.find(currentOrder => currentOrder.id === id);
+    try {
+      if (!order) throw new Error('Pedido no encontrado');
+
+      await updateOrderStatus(id, 'Completado');
+
+      if (order.status === 'Procesando' && order.paymentMethod === 'transfer') {
+        const allProducts = await fetchProducts();
+        for (const item of order.items) {
+          const product = allProducts.find(currentProduct => currentProduct.id === item.id);
+          if (product) {
+            const newStock = Math.max(0, (product.stock ?? 0) - item.quantity);
+            await updateStock(item.id, newStock);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Error completando el pedido:', error);
+    } finally {
+      processingOrderIds.current.delete(id);
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleCancel = (id: string) => {
+    updateOrderStatus(id, 'Cancelado');
   };
 
   return (
@@ -67,25 +100,37 @@ export function AdminOrders() {
                       <div className="text-xs text-stone-400">{order.client.phone}</div>
                     </td>
                     <td className="py-4 px-6">
-                      <select 
-                        value={order.status}
-                        onChange={(e) => handleStatusChange(order.id, e.target.value as Order['status'])}
-                        className={`px-2 py-1 rounded-full text-xs font-medium cursor-pointer border-none focus:ring-0 ${
+                      <span
+                        className={`px-2 py-1 rounded-full text-xs font-medium ${
                           order.status === 'Completado' ? 'bg-emerald-100 text-emerald-700' :
-                          order.status === 'Enviado' ? 'bg-blue-100 text-blue-700' :
                           order.status === 'Procesando' ? 'bg-amber-100 text-amber-700' :
+                          order.status === 'Pagado' ? 'bg-emerald-100 text-emerald-700' :
                           'bg-red-100 text-red-700'
                         }`}
                       >
-                        <option value="Procesando" className="bg-white text-stone-900">Procesando</option>
-                        <option value="Enviado" className="bg-white text-stone-900">Enviado</option>
-                        <option value="Completado" className="bg-white text-stone-900">Completado</option>
-                        <option value="Cancelado" className="bg-white text-stone-900">Cancelado</option>
-                      </select>
+                        {order.status}
+                      </span>
                     </td>
                     <td className="py-4 px-6 text-stone-600">{order.items.reduce((acc, item) => acc + item.quantity, 0)}</td>
                     <td className="py-4 px-6 text-stone-900 font-medium">{formatDOP(order.total)}</td>
                     <td className="py-4 px-6 text-right">
+                      {(order.status === 'Pagado' || order.status === 'Procesando') && (
+                        <div className="flex items-center justify-end gap-3">
+                          <button
+                            onClick={() => handleMarkCompleted(order.id)}
+                            disabled={updatingOrderId === order.id}
+                            className="px-3 py-2 bg-stone-900 text-white rounded-md text-xs font-medium hover:bg-gold-500 hover:text-stone-900 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                          >
+                            Marcar Completado
+                          </button>
+                          <button
+                            onClick={() => handleCancel(order.id)}
+                            className="text-xs text-stone-500 hover:text-red-600 transition-colors"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      )}
                       <button className="text-stone-600 hover:text-gold-500 transition-colors" title="Ver Detalles">
                         <Eye size={18} />
                       </button>
