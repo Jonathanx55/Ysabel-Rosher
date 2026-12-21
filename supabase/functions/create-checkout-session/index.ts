@@ -33,7 +33,7 @@ Deno.serve(async (request) => {
       throw new Error("STRIPE_SECRET_KEY no está configurada");
     }
 
-    const { items, orderId, originUrl } = await request.json();
+    const { items, orderId, originUrl, shippingCost } = await request.json();
 
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error("El carrito está vacío");
@@ -48,31 +48,49 @@ Deno.serve(async (request) => {
     const normalizedOriginUrl = originUrl.replace(/\/+$/, "");
     const stripe = new Stripe(stripeSecretKey);
 
+    const normalizedShippingCost = Number(shippingCost) || 0;
+    if (!Number.isFinite(normalizedShippingCost) || normalizedShippingCost < 0) {
+      throw new Error("Costo de envío inválido");
+    }
+
+    const lineItems = items.map((item) => {
+      const unitAmount = Math.round(Number(item.price) * 100);
+      const quantity = Number(item.quantity);
+
+      if (!Number.isFinite(unitAmount) || unitAmount < 0) {
+        throw new Error(`Precio inválido para ${item.name}`);
+      }
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        throw new Error(`Cantidad inválida para ${item.name}`);
+      }
+
+      return {
+        price_data: {
+          currency: "dop",
+          unit_amount: unitAmount,
+          product_data: {
+            name: String(item.name),
+            ...(item.img ? { images: [String(item.img)] } : {}),
+          },
+        },
+        quantity,
+      };
+    });
+
+    if (normalizedShippingCost > 0) {
+      lineItems.push({
+        price_data: {
+          currency: "dop",
+          unit_amount: Math.round(normalizedShippingCost * 100),
+          product_data: { name: "Envío" },
+        },
+        quantity: 1,
+      });
+    }
+
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
-      line_items: items.map((item) => {
-        const unitAmount = Math.round(Number(item.price) * 100);
-        const quantity = Number(item.quantity);
-
-        if (!Number.isFinite(unitAmount) || unitAmount < 0) {
-          throw new Error(`Precio inválido para ${item.name}`);
-        }
-        if (!Number.isInteger(quantity) || quantity < 1) {
-          throw new Error(`Cantidad inválida para ${item.name}`);
-        }
-
-        return {
-          price_data: {
-            currency: "dop",
-            unit_amount: unitAmount,
-            product_data: {
-              name: String(item.name),
-              ...(item.img ? { images: [String(item.img)] } : {}),
-            },
-          },
-          quantity,
-        };
-      }),
+      line_items: lineItems,
       success_url:
         `${normalizedOriginUrl}/checkout?success=true&order_id=${encodeURIComponent(orderId)}`,
       cancel_url:

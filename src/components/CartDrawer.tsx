@@ -1,11 +1,17 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Trash2, Plus, Minus, ShoppingCart } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDOP } from '../utils/currency';
 
 export function CartDrawer() {
-  const { isCartOpen, setIsCartOpen, items, removeFromCart, updateQuantity, totalPrice } = useCart();
+  const { isCartOpen, setIsCartOpen, items, removeFromCart, updateQuantity, totalPrice, stockLimitReachedId, syncCartStock } = useCart();
+  const hasUnavailableStock = items.some(item => item.stock <= 0 || item.quantity > item.stock);
+
+  useEffect(() => {
+    if (isCartOpen) syncCartStock().catch(() => {});
+  }, [isCartOpen]);
 
   return (
     <AnimatePresence>
@@ -51,7 +57,7 @@ export function CartDrawer() {
                 </div>
               ) : (
                 items.map(item => (
-                  <div key={item.id} className="flex gap-4 bg-black/5 p-4 relative group">
+                  <div key={item.id} className={`flex gap-4 p-4 relative group ${item.stock <= 0 ? 'bg-red-50 border border-red-200' : 'bg-black/5'}`}>
                     <div className="w-20 h-24 bg-white shrink-0">
                       <img src={item.img} alt={item.name} className="w-full h-full object-cover" />
                     </div>
@@ -59,6 +65,9 @@ export function CartDrawer() {
                       <div>
                         <h3 className="text-xs font-medium text-black uppercase tracking-widest mb-1 pr-6 line-clamp-2">{item.name}</h3>
                         <p className="text-gold-500 font-light text-sm">{formatDOP(item.price)}</p>
+                        {item.stock <= 0 && (
+                          <p className="text-xs text-red-700 font-medium mt-1">Agotado — elimínalo para continuar</p>
+                        )}
                       </div>
                       <div className="flex items-center gap-4 mt-2">
                         <div className="flex items-center border border-black/20 bg-white">
@@ -66,10 +75,17 @@ export function CartDrawer() {
                             <Minus size={14} />
                           </button>
                           <span className="w-8 text-center text-xs">{item.quantity}</span>
-                          <button onClick={() => updateQuantity(item.id, item.quantity + 1)} className="p-1 hover:text-gold-500 transition-colors">
+                          <button
+                            onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                            disabled={item.quantity >= item.stock}
+                            className="p-1 hover:text-gold-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
                             <Plus size={14} />
                           </button>
                         </div>
+                        {stockLimitReachedId === item.id && (
+                          <p className="text-[10px] text-amber-700 mt-2">Máximo disponible alcanzado</p>
+                        )}
                       </div>
                     </div>
                     <button onClick={() => removeFromCart(item.id)} className="absolute top-4 right-4 text-black/40 hover:text-red-500 transition-colors">
@@ -87,7 +103,19 @@ export function CartDrawer() {
                   <span className="text-xs uppercase tracking-widest text-black/70 font-medium">Subtotal</span>
                   <span className="text-lg text-black font-medium">{formatDOP(totalPrice)}</span>
                 </div>
-                <Link to="/checkout" onClick={() => setIsCartOpen(false)} className="block w-full bg-black text-white text-center py-4 text-xs uppercase tracking-widest hover:bg-gold-500 hover:text-black transition-colors duration-300">
+                <Link
+                  to="/checkout"
+                  onClick={(event) => {
+                    if (hasUnavailableStock) event.preventDefault();
+                    else setIsCartOpen(false);
+                  }}
+                  aria-disabled={hasUnavailableStock}
+                  className={`block w-full text-center py-4 text-xs uppercase tracking-widest transition-colors duration-300 ${
+                    hasUnavailableStock
+                      ? 'bg-stone-300 text-stone-500 cursor-not-allowed'
+                      : 'bg-black text-white hover:bg-gold-500 hover:text-black'
+                  }`}
+                >
                   Proceder al Pago
                 </Link>
               </div>

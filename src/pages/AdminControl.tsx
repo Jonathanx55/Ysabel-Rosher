@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { LayoutDashboard, Users, ShoppingCart, Settings, Package } from "lucide-react";
+import { LayoutDashboard, Users, ShoppingCart, Settings, Package, Boxes } from "lucide-react";
 
 export function AdminControl() {
   return (
@@ -47,6 +47,16 @@ export function AdminControl() {
           <div>
             <h3 className="text-lg font-medium text-stone-900">Gestión de Productos</h3>
             <p className="text-sm text-stone-500">Agregar, editar y eliminar productos</p>
+          </div>
+        </Link>
+
+        <Link to="/admin/inventory" className="bg-white p-6 rounded-lg border border-stone-200 shadow-sm hover:border-stone-300 hover:shadow-md transition-all flex items-center gap-4 group">
+          <div className="p-4 bg-stone-100 rounded-full text-stone-700 group-hover:bg-stone-900 group-hover:text-white transition-colors">
+            <Boxes size={24} />
+          </div>
+          <div>
+            <h3 className="text-lg font-medium text-stone-900">Inventario</h3>
+            <p className="text-sm text-stone-500">Consultar y ajustar existencias</p>
           </div>
         </Link>
 

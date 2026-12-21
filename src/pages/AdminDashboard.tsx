@@ -1,112 +1,134 @@
-import { Link } from "react-router-dom";
-import { ArrowUpRight, TrendingUp, Users, ShoppingBag } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ShoppingBag, Users, TrendingUp } from "lucide-react";
 import { useOrders } from "../context/OrderContext";
 import { formatDOP } from "../utils/currency";
 
+type DateRange = 'Hoy' | '7 días' | '30 días' | 'Todo';
+
+function getRangeStart(range: DateRange): Date | null {
+  const now = new Date();
+  if (range === 'Todo') return null;
+  const start = new Date(now);
+  if (range === 'Hoy') {
+    start.setHours(0, 0, 0, 0);
+  } else {
+    start.setDate(start.getDate() - (range === '7 días' ? 6 : 29));
+    start.setHours(0, 0, 0, 0);
+  }
+  return start;
+}
+
 export function AdminDashboard() {
   const { orders } = useOrders();
+  const [range, setRange] = useState<DateRange>('Todo');
+  const ranges: DateRange[] = ['Hoy', '7 días', '30 días', 'Todo'];
 
-  const formatDate = (isoString: string) => {
-    const date = new Date(isoString);
-    return date.toLocaleDateString('es-DO', { 
-      day: '2-digit', month: 'short', year: 'numeric' 
+  const filteredOrders = useMemo(() => {
+    const start = getRangeStart(range);
+    return orders.filter(order => !start || new Date(order.date) >= start);
+  }, [orders, range]);
+
+  const confirmedOrders = filteredOrders.filter(order =>
+    order.status === 'Pagado' || order.status === 'Completado'
+  );
+  const income = confirmedOrders.reduce((sum, order) => sum + order.total, 0);
+  const uniqueClients = new Set(
+    filteredOrders
+      .map(order => order.client.phone.replace(/\D/g, ''))
+      .filter(Boolean),
+  ).size;
+
+  const chartData = useMemo(() => {
+    const days = range === 'Hoy' ? 1 : range === '7 días' ? 7 : range === '30 días' ? 30 : 7;
+    const today = new Date();
+    const points = Array.from({ length: days }, (_, index) => {
+      const date = new Date(today);
+      date.setDate(today.getDate() - (days - index - 1));
+      date.setHours(0, 0, 0, 0);
+      return {
+        key: date.toISOString().slice(0, 10),
+        label: date.toLocaleDateString('es-DO', { day: '2-digit', month: 'short' }),
+        value: 0,
+      };
     });
-  };
 
-  const totalSales = orders
-    .filter(o => o.status === 'Pagado' || o.status === 'Completado')
-    .reduce((acc, order) => acc + order.total, 0);
-  const totalOrders = orders.length;
+    confirmedOrders.forEach(order => {
+      const key = new Date(order.date).toISOString().slice(0, 10);
+      const point = points.find(item => item.key === key);
+      if (point) point.value += order.total;
+    });
+
+    return points;
+  }, [confirmedOrders, range]);
+
+  const maxChartValue = Math.max(...chartData.map(point => point.value), 1);
 
   return (
-    <div className="p-8 max-w-7xl mx-auto">
-      <div className="flex justify-between items-end mb-8">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+      <div className="flex flex-col sm:flex-row justify-between sm:items-end gap-4 mb-8">
         <div>
           <h1 className="text-2xl font-serif text-stone-900 mb-2">Dashboard</h1>
-          <p className="text-stone-600">Resumen de actividad de la tienda.</p>
+          <p className="text-stone-600">Resumen de ventas y actividad.</p>
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {ranges.map(option => (
+            <button
+              key={option}
+              onClick={() => setRange(option)}
+              className={`shrink-0 px-4 py-2 rounded-full text-xs font-medium border transition-colors ${
+                range === option
+                  ? 'bg-stone-900 text-white border-stone-900'
+                  : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-50'
+              }`}
+            >
+              {option}
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
         <div className="bg-white p-6 rounded-lg border border-stone-200 shadow-sm">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-3 bg-stone-100 rounded-md text-stone-700">
-              <TrendingUp size={20} />
-            </div>
-            <span className="text-sm font-medium text-emerald-600 flex items-center"><ArrowUpRight size={16} /></span>
+          <div className="p-3 bg-stone-100 rounded-md text-stone-700 w-fit mb-5">
+            <TrendingUp size={20} />
           </div>
-          <h3 className="text-stone-500 text-sm font-medium mb-1">Ventas Confirmadas</h3>
-          <p className="text-2xl font-semibold text-stone-900">{formatDOP(totalSales)}</p>
+          <h3 className="text-stone-500 text-sm font-medium mb-2">Ingresos Totales</h3>
+          <p className="text-3xl font-semibold text-stone-900">{formatDOP(income)}</p>
         </div>
-        
+
         <div className="bg-white p-6 rounded-lg border border-stone-200 shadow-sm">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-3 bg-stone-100 rounded-md text-stone-700">
-              <ShoppingBag size={20} />
-            </div>
-            <span className="text-sm font-medium text-emerald-600 flex items-center"><ArrowUpRight size={16} /></span>
+          <div className="p-3 bg-stone-100 rounded-md text-stone-700 w-fit mb-5">
+            <ShoppingBag size={20} />
           </div>
-          <h3 className="text-stone-500 text-sm font-medium mb-1">Pedidos Totales</h3>
-          <p className="text-2xl font-semibold text-stone-900">{totalOrders}</p>
+          <h3 className="text-stone-500 text-sm font-medium mb-2">Pedidos Realizados</h3>
+          <p className="text-3xl font-semibold text-stone-900">{filteredOrders.length}</p>
         </div>
-        
+
         <div className="bg-white p-6 rounded-lg border border-stone-200 shadow-sm">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-3 bg-stone-100 rounded-md text-stone-700">
-              <Users size={20} />
-            </div>
-            <span className="text-sm font-medium text-emerald-600 flex items-center"><ArrowUpRight size={16} /></span>
+          <div className="p-3 bg-stone-100 rounded-md text-stone-700 w-fit mb-5">
+            <Users size={20} />
           </div>
-          <h3 className="text-stone-500 text-sm font-medium mb-1">Clientes Únicos</h3>
-          <p className="text-2xl font-semibold text-stone-900">{new Set(orders.map(o => o.client.email)).size}</p>
+          <h3 className="text-stone-500 text-sm font-medium mb-2">Clientes Únicos</h3>
+          <p className="text-3xl font-semibold text-stone-900">{uniqueClients}</p>
         </div>
       </div>
-      
-      <div className="bg-white rounded-lg border border-stone-200 shadow-sm p-6">
-        <h3 className="text-lg font-medium text-stone-900 mb-4">Pedidos Recientes</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-stone-200 text-sm text-stone-500">
-                <th className="py-3 font-medium">Pedido</th>
-                <th className="py-3 font-medium">Cliente</th>
-                <th className="py-3 font-medium">Fecha</th>
-                <th className="py-3 font-medium">Estado</th>
-                <th className="py-3 font-medium">Total</th>
-              </tr>
-            </thead>
-            <tbody className="text-sm">
-              {orders.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-4 text-center text-stone-500">No hay pedidos recientes.</td>
-                </tr>
-              ) : (
-                orders.slice(0, 5).map((order) => (
-                  <tr key={order.id} className="border-b border-stone-100 last:border-0 hover:bg-stone-50">
-                    <td className="py-4 text-stone-900 font-medium">{order.id}</td>
-                    <td className="py-4 text-stone-600">{order.client.firstName} {order.client.lastName}</td>
-                    <td className="py-4 text-stone-500">{formatDate(order.date)}</td>
-                    <td className="py-4">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        order.status === 'Completado' ? 'bg-emerald-100 text-emerald-700' :
-                        order.status === 'Pagado' ? 'bg-emerald-100 text-emerald-700' :
-                        order.status === 'Procesando' ? 'bg-amber-100 text-amber-700' :
-                        'bg-red-100 text-red-700'
-                      }`}>
-                        {order.status}
-                      </span>
-                    </td>
-                    <td className="py-4 text-stone-900">{formatDOP(order.total)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+
+      <div className="bg-white p-6 rounded-lg border border-stone-200 shadow-sm">
+        <div className="mb-6">
+          <h2 className="text-lg font-medium text-stone-900">Rendimiento de Ventas</h2>
+          <p className="text-sm text-stone-500">Ingresos confirmados por día.</p>
         </div>
-        <div className="mt-4 text-right">
-          <Link to="/admin/orders" className="text-sm font-medium text-stone-600 hover:text-stone-900 underline">
-            Ver todos los pedidos
-          </Link>
+        <div className="h-64 flex items-end gap-2 sm:gap-4 overflow-x-auto pb-2">
+          {chartData.map(point => (
+            <div key={point.key} className="min-w-8 flex-1 flex flex-col items-center justify-end gap-2">
+              <span className="text-[10px] text-stone-500">{formatDOP(point.value)}</span>
+              <div
+                className="w-full max-w-12 rounded-t bg-gold-400 transition-all"
+                style={{ height: `${Math.max((point.value / maxChartValue) * 180, point.value > 0 ? 8 : 2)}px` }}
+              />
+              <span className="text-[10px] text-stone-400 whitespace-nowrap">{point.label}</span>
+            </div>
+          ))}
         </div>
       </div>
     </div>

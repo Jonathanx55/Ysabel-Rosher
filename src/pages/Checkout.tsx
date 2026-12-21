@@ -11,6 +11,7 @@ import { supabase } from '../lib/supabase';
 const PHONE_REGEX = /^(809|829|849)[0-9]{7}$/;
 const MAX_TEXT_LENGTH = 100;
 const STRIPE_CHECKOUT_DATA_KEY = 'stripeCheckoutData';
+const NAME_CHARACTERS_REGEX = /[^\p{L} ]/gu;
 const BANK_ACCOUNT_NUMBER = '800-123456-7';
 const DOMINICAN_PROVINCES = [
   'Azua',
@@ -70,12 +71,13 @@ interface StripeCheckoutData {
     price: number;
     img: string;
     quantity: number;
+    stock: number;
   }>;
   total: number;
 }
 
 export function Checkout() {
-  const { items, totalPrice, clearCart } = useCart();
+  const { items, totalPrice, clearCart, removeFromCart, updateQuantity, syncCartStock } = useCart();
   const { addOrder } = useOrders();
   const navigate = useNavigate();
   const [isSuccess, setIsSuccess] = useState(false);
@@ -85,6 +87,7 @@ export function Checkout() {
   const [paymentCanceled, setPaymentCanceled] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [accountCopied, setAccountCopied] = useState(false);
+  const [stockError, setStockError] = useState('');
   const handledStripeReturn = useRef(false);
 
   const [formData, setFormData] = useState({
@@ -105,6 +108,15 @@ export function Checkout() {
   });
 
   const [submitting, setSubmitting] = useState(false);
+  const shippingCost = totalPrice >= 3500
+    ? 0
+    : formData.city === 'Distrito Nacional' || formData.city === 'Santo Domingo'
+      ? 200
+      : formData.city
+        ? 350
+        : 0;
+  const finalTotal = totalPrice + shippingCost;
+  const hasUnavailableStock = items.some(item => item.stock <= 0 || item.quantity > item.stock);
 
   const handleCopyAccount = async () => {
     try {
@@ -117,6 +129,8 @@ export function Checkout() {
   };
 
   useEffect(() => {
+    syncCartStock().catch(() => {});
+
     const params = new URLSearchParams(window.location.search);
     const returnedOrderId = params.get('order_id');
 
@@ -203,7 +217,9 @@ export function Checkout() {
     const field = id || name;
     const nextValue = field === 'phone'
       ? formatPhoneNumber(value)
-      : value;
+      : field === 'firstName' || field === 'lastName'
+        ? value.replace(NAME_CHARACTERS_REGEX, '')
+        : value;
 
     setFormData(prev => ({
       ...prev,
@@ -267,11 +283,32 @@ export function Checkout() {
 
     if (!validateForm()) return;
     setSubmitting(true);
+    setStockError('');
 
     const generatedOrder = Math.floor(10000 + Math.random() * 90000).toString();
     setOrderNumber(generatedOrder);
 
     try {
+      if (formData.paymentMethod !== 'cash') {
+        const allProducts = await fetchProducts();
+        const unavailableItem = items.find(item => {
+          const product = allProducts.find(currentProduct => currentProduct.id === item.id);
+          return !product || product.stock === undefined || product.stock < item.quantity;
+        });
+
+        if (unavailableItem) {
+          const product = allProducts.find(currentProduct => currentProduct.id === unavailableItem.id);
+          const availableStock = product?.stock ?? 0;
+          setStockError(
+            availableStock <= 0
+              ? `${unavailableItem.name} se acaba de agotar. Elimínalo para continuar.`
+              : `${unavailableItem.name} solo tiene ${availableStock} disponibles. Ajusta la cantidad.`,
+          );
+          await syncCartStock();
+          return;
+        }
+      }
+
       if (formData.paymentMethod === 'stripe') {
         const orderId = `#${generatedOrder}`;
         sessionStorage.setItem(STRIPE_CHECKOUT_DATA_KEY, JSON.stringify({
@@ -285,7 +322,7 @@ export function Checkout() {
             phone: formData.phone.trim(),
           },
           items,
-          total: totalPrice,
+          total: finalTotal,
         }));
 
         const { data, error } = await supabase.functions.invoke<{ url: string }>(
@@ -300,6 +337,7 @@ export function Checkout() {
               })),
               orderId,
               originUrl: window.location.origin,
+              shippingCost,
             },
           },
         );
@@ -319,8 +357,8 @@ export function Checkout() {
         message += `- ${item.quantity}x ${item.name} (${formatDOP(item.price * item.quantity)})\n`;
       });
       message += `\n*Subtotal:* ${formatDOP(totalPrice)}`;
-      message += `\n*Envío:* Gratis`;
-      message += `\n*Total a pagar:* ${formatDOP(totalPrice)}\n\n`;
+      message += `\n*Envío:* ${formatDOP(shippingCost)}`;
+      message += `\n*Total a pagar:* ${formatDOP(finalTotal)}\n\n`;
       message += `*Datos de Envío:*\n`;
       message += `Nombre: ${formData.firstName.trim()} ${formData.lastName.trim()}\n`;
       message += `Teléfono: ${formData.phone.trim()}\n`;
@@ -350,7 +388,7 @@ export function Checkout() {
           phone: formData.phone.trim(),
         },
         items,
-        total: totalPrice,
+        total: finalTotal,
         paymentMethod: formData.paymentMethod,
         status: 'Procesando',
       });
@@ -577,19 +615,24 @@ export function Checkout() {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || hasUnavailableStock}
               className={`w-full py-4 text-xs uppercase tracking-widest transition-colors duration-300 ${submitting ? 'bg-stone-400 cursor-not-allowed' : 'bg-black text-white hover:bg-gold-500 hover:text-black'}`}
             >
               {submitting
                 ? 'Procesando...'
                 : formData.paymentMethod === 'stripe'
-                  ? `Pagar con Tarjeta (${formatDOP(totalPrice)})`
-                  : `Confirmar Pedido vía WhatsApp (${formatDOP(totalPrice)})`}
+                  ? `Pagar con Tarjeta (${formatDOP(finalTotal)})`
+                  : `Confirmar Pedido vía WhatsApp (${formatDOP(finalTotal)})`}
             </button>
 
             {paymentError && (
               <p className="text-sm text-red-700 bg-red-50 border border-red-200 p-4">
                 {paymentError}
+              </p>
+            )}
+            {stockError && (
+              <p className="text-sm text-red-700 bg-red-50 border border-red-200 p-4">
+                {stockError}
               </p>
             )}
           </form>
@@ -600,7 +643,7 @@ export function Checkout() {
             <h2 className="text-sm font-medium text-black uppercase tracking-widest border-b border-black/10 pb-4 mb-6">Resumen del Pedido</h2>
             <div className="space-y-4 mb-6 max-h-[400px] overflow-y-auto pr-2">
               {items.map(item => (
-                <div key={item.id} className="flex gap-4">
+                <div key={item.id} className={`flex gap-4 p-2 ${item.stock <= 0 || item.quantity > item.stock ? 'bg-red-50 border border-red-200' : ''}`}>
                   <div className="w-16 h-20 bg-white shrink-0">
                     <img src={item.img} alt={item.name} className="w-full h-full object-cover" />
                   </div>
@@ -608,6 +651,39 @@ export function Checkout() {
                     <h3 className="text-xs font-medium text-black uppercase tracking-widest mb-1 line-clamp-1">{item.name}</h3>
                     <p className="text-black/60 font-light text-xs mb-1">Cant: {item.quantity}</p>
                     <p className="text-gold-500 font-light text-sm">{formatDOP(item.price * item.quantity)}</p>
+                    {(item.stock <= 0 || item.quantity > item.stock) && (
+                      <p className="text-xs text-red-700 mt-1">
+                        {item.stock <= 0
+                          ? 'Producto agotado'
+                          : `Solo quedan ${item.stock} disponibles`}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2 mt-2">
+                      <button
+                        type="button"
+                        onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                        disabled={item.quantity <= 1}
+                        className="w-7 h-7 border border-black/20 disabled:opacity-40"
+                      >
+                        -
+                      </button>
+                      <span className="text-xs">{item.quantity}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        disabled={item.quantity >= item.stock}
+                        className="w-7 h-7 border border-black/20 disabled:opacity-40"
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeFromCart(item.id)}
+                        className="text-xs text-red-600 ml-2"
+                      >
+                        Eliminar
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -619,11 +695,17 @@ export function Checkout() {
               </div>
               <div className="flex justify-between text-black/70 text-sm font-light">
                 <span>Envío</span>
-                <span>Gratis</span>
+                <span>
+                  {totalPrice >= 3500
+                    ? 'Gratis (RD$0)'
+                    : formData.city
+                      ? formatDOP(shippingCost)
+                      : 'Selecciona provincia'}
+                </span>
               </div>
               <div className="border-t border-black/10 pt-4 flex justify-between text-black text-lg font-medium">
-                <span className="uppercase text-sm tracking-widest flex items-center">Total</span>
-                <span>{formatDOP(totalPrice)}</span>
+                <span className="uppercase text-sm tracking-widest flex items-center">Total Final</span>
+                <span>{formatDOP(finalTotal)}</span>
               </div>
             </div>
           </div>

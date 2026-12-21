@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, ShoppingCart, Settings, ArrowLeft, Menu, X, LogOut, Package } from "lucide-react";
+import { LayoutDashboard, Users, ShoppingCart, Settings, ArrowLeft, Menu, X, LogOut, Package, Boxes } from "lucide-react";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { supabase } from "../lib/supabase";
@@ -66,6 +66,9 @@ export function AdminLayout() {
         </Link>
         <Link to="/admin/products" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
           <Package size={16} /> Productos
+        </Link>
+        <Link to="/admin/inventory" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
+          <Boxes size={16} /> Inventario
         </Link>
         <Link to="/admin/clients" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
           <Users size={16} /> Clientes

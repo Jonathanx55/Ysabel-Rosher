@@ -98,7 +98,7 @@ export function ProductDetail() {
         </p>
 
         <button
-          onClick={() => !isOutOfStock && addToCart({ id: product.id, name: product.name, price: product.price, img: product.img })}
+          onClick={() => !isOutOfStock && addToCart({ id: product.id, name: product.name, price: product.price, img: product.img, stock: product.stock ?? 0 })}
           disabled={isOutOfStock}
           className={`bg-black text-gold-400 w-full py-4 uppercase tracking-widest text-sm transition-colors mb-6 ${isOutOfStock ? 'bg-stone-300 text-stone-500 cursor-not-allowed' : 'hover:bg-gold-500 hover:text-black'}`}
         >
