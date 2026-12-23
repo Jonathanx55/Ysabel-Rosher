@@ -5,14 +5,14 @@ import { useOrders } from '../context/OrderContext';
 import { formatDOP } from '../utils/currency';
 import { CheckCircle2, ArrowLeft, CreditCard, Wallet } from 'lucide-react';
 import { motion } from 'motion/react';
-import { fetchProducts, updateStock } from '../services/products';
+import { decrementStock, fetchProducts } from '../services/products';
+import { getStoreSettings, StoreSettings } from '../services/settings';
 import { supabase } from '../lib/supabase';
 
 const PHONE_REGEX = /^(809|829|849)[0-9]{7}$/;
 const MAX_TEXT_LENGTH = 100;
 const STRIPE_CHECKOUT_DATA_KEY = 'stripeCheckoutData';
 const NAME_CHARACTERS_REGEX = /[^\p{L} ]/gu;
-const BANK_ACCOUNT_NUMBER = '800-123456-7';
 const DOMINICAN_PROVINCES = [
   'Azua',
   'Bahoruco',
@@ -88,7 +88,11 @@ export function Checkout() {
   const [paymentError, setPaymentError] = useState('');
   const [accountCopied, setAccountCopied] = useState(false);
   const [stockError, setStockError] = useState('');
+  const [settingsError, setSettingsError] = useState('');
+  const [storeSettings, setStoreSettings] = useState<StoreSettings | null>(null);
+  const [selectedAccountIndex, setSelectedAccountIndex] = useState(0);
   const handledStripeReturn = useRef(false);
+  const settingsRef = useRef<StoreSettings | null>(null);
 
   const [formData, setFormData] = useState({
     firstName: '',
@@ -108,19 +112,23 @@ export function Checkout() {
   });
 
   const [submitting, setSubmitting] = useState(false);
-  const shippingCost = totalPrice >= 3500
+  const shippingCost = totalPrice >= (storeSettings?.free_shipping_min ?? 3500)
     ? 0
     : formData.city === 'Distrito Nacional' || formData.city === 'Santo Domingo'
-      ? 200
+      ? storeSettings?.shipping_sd ?? 200
       : formData.city
-        ? 350
+        ? storeSettings?.shipping_interior ?? 350
         : 0;
   const finalTotal = totalPrice + shippingCost;
   const hasUnavailableStock = items.some(item => item.stock <= 0 || item.quantity > item.stock);
+  const bankAccounts = storeSettings?.bank_accounts ?? [];
+  const selectedAccount = bankAccounts[selectedAccountIndex];
+  const whatsappNumber = storeSettings?.whatsapp_number || import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
 
   const handleCopyAccount = async () => {
+    if (!selectedAccount) return;
     try {
-      await navigator.clipboard.writeText(BANK_ACCOUNT_NUMBER);
+      await navigator.clipboard.writeText(selectedAccount.accountNumber);
       setAccountCopied(true);
       window.setTimeout(() => setAccountCopied(false), 2000);
     } catch (error) {
@@ -129,17 +137,42 @@ export function Checkout() {
   };
 
   useEffect(() => {
+    getStoreSettings()
+      .then(settings => {
+        settingsRef.current = settings;
+        setStoreSettings(settings);
+        if (settings.bank_accounts.length === 0) {
+          setFormData(prev => (
+            prev.paymentMethod === 'transfer'
+              ? { ...prev, paymentMethod: 'stripe' }
+              : prev
+          ));
+        }
+      })
+      .catch(error => {
+        console.error('Error cargando la configuración de la tienda:', error);
+        setSettingsError('No pudimos cargar la configuración actual de pagos y envíos.');
+        setFormData(prev => (
+          prev.paymentMethod === 'transfer'
+            ? { ...prev, paymentMethod: 'stripe' }
+            : prev
+        ));
+      });
+  }, []);
+
+  useEffect(() => {
     syncCartStock().catch(() => {});
 
     const params = new URLSearchParams(window.location.search);
-    const returnedOrderId = params.get('order_id');
+    const returnedSessionId = params.get('session_id');
 
-    if (params.get('success') === 'true' && returnedOrderId) {
+    if (params.get('success') === 'true' && returnedSessionId) {
       if (handledStripeReturn.current) return;
       handledStripeReturn.current = true;
 
       const completeStripePayment = async () => {
         let paymentConfirmed = false;
+        let shouldDecrementStock = false;
         let paidItems: StripeCheckoutData['items'] = [];
         try {
           const savedCheckoutData = sessionStorage.getItem(STRIPE_CHECKOUT_DATA_KEY);
@@ -148,12 +181,11 @@ export function Checkout() {
           }
 
           const checkoutData = JSON.parse(savedCheckoutData) as StripeCheckoutData;
-          if (checkoutData.orderId !== returnedOrderId) {
-            throw new Error('La orden devuelta por Stripe no coincide');
-          }
           paidItems = checkoutData.items;
 
-          await addOrder({
+          sessionStorage.removeItem(STRIPE_CHECKOUT_DATA_KEY);
+
+          const insertResult = await addOrder({
             id: checkoutData.orderId,
             client: {
               firstName: checkoutData.formData.firstName,
@@ -167,33 +199,38 @@ export function Checkout() {
             total: checkoutData.total,
             paymentMethod: checkoutData.formData.paymentMethod,
             status: 'Pagado',
+            stripeSessionId: returnedSessionId,
           });
           paymentConfirmed = true;
+          shouldDecrementStock = insertResult.inserted;
 
-          const phone = import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
-          const message = `¡Hola! Quiero enviar el comprobante de pago de la orden ${returnedOrderId}.`;
+          let phone = settingsRef.current?.whatsapp_number;
+          if (!phone) {
+            try {
+              const settings = await getStoreSettings();
+              settingsRef.current = settings;
+              phone = settings.whatsapp_number;
+            } catch (error) {
+              console.error('No se pudo cargar el WhatsApp configurado:', error);
+            }
+          }
+          phone ||= import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
+          const message = `¡Hola! Quiero enviar el comprobante de pago de la orden ${checkoutData.orderId}.`;
           setWhatsappLink(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`);
-          setOrderNumber(returnedOrderId.replace(/^#/, ''));
+          setOrderNumber(checkoutData.orderId.replace(/^#/, ''));
           setSuccessfulPaymentMethod('stripe');
           setIsSuccess(true);
           clearCart();
-          sessionStorage.removeItem(STRIPE_CHECKOUT_DATA_KEY);
           window.history.replaceState({}, '', '/checkout');
         } catch (error) {
           console.error('Error completando el pago:', error);
           setPaymentError('No pudimos confirmar el pago. Contacta con nosotros por WhatsApp.');
         }
 
-        if (paymentConfirmed) {
+        if (paymentConfirmed && shouldDecrementStock) {
           try {
-            const allProducts = await fetchProducts();
-
             for (const item of paidItems) {
-              const product = allProducts.find(p => p.id === item.id);
-              if (product) {
-                const newStock = Math.max(0, (product.stock ?? 0) - item.quantity);
-                await updateStock(item.id, newStock);
-              }
+              await decrementStock(item.id, item.quantity);
             }
           } catch (error) {
             console.error('Error actualizando el stock:', error);
@@ -289,6 +326,24 @@ export function Checkout() {
     setOrderNumber(generatedOrder);
 
     try {
+      if (formData.paymentMethod === 'transfer') {
+        let latestSettings: StoreSettings;
+        try {
+          latestSettings = await getStoreSettings();
+        } catch (error) {
+          console.error('No se pudo verificar la configuración bancaria:', error);
+          setStockError('No pudimos verificar las cuentas bancarias. Intenta nuevamente.');
+          return;
+        }
+        if (latestSettings.bank_accounts.length === 0) {
+          setStockError('La transferencia bancaria no está disponible porque no hay cuentas configuradas.');
+          setFormData(prev => ({ ...prev, paymentMethod: 'stripe' }));
+          return;
+        }
+        settingsRef.current = latestSettings;
+        setStoreSettings(latestSettings);
+      }
+
       if (formData.paymentMethod !== 'cash') {
         const allProducts = await fetchProducts();
         const unavailableItem = items.find(item => {
@@ -311,6 +366,31 @@ export function Checkout() {
 
       if (formData.paymentMethod === 'stripe') {
         const orderId = `#${generatedOrder}`;
+        const { data, error } = await supabase.functions.invoke<{
+          url: string;
+          total: number;
+          items: StripeCheckoutData['items'];
+        }>(
+          'create-checkout-session',
+          {
+            body: {
+              items: items.map(item => ({
+                id: item.id,
+                quantity: item.quantity,
+              })),
+              orderId,
+              originUrl: window.location.origin,
+              province: formData.city,
+            },
+          },
+        );
+
+        if (error) throw error;
+        if (!data?.url) throw new Error('Stripe no devolvió una URL de pago');
+        if (!Array.isArray(data.items) || !Number.isFinite(data.total)) {
+          throw new Error('Stripe no devolvió datos verificados del pedido');
+        }
+
         sessionStorage.setItem(STRIPE_CHECKOUT_DATA_KEY, JSON.stringify({
           orderId,
           formData: {
@@ -321,29 +401,9 @@ export function Checkout() {
             city: formData.city.trim(),
             phone: formData.phone.trim(),
           },
-          items,
-          total: finalTotal,
+          items: data.items,
+          total: data.total,
         }));
-
-        const { data, error } = await supabase.functions.invoke<{ url: string }>(
-          'create-checkout-session',
-          {
-            body: {
-              items: items.map(item => ({
-                name: item.name,
-                price: item.price,
-                quantity: item.quantity,
-                img: item.img,
-              })),
-              orderId,
-              originUrl: window.location.origin,
-              shippingCost,
-            },
-          },
-        );
-
-        if (error) throw error;
-        if (!data?.url) throw new Error('Stripe no devolvió una URL de pago');
 
         window.location.assign(data.url);
         return;
@@ -365,7 +425,7 @@ export function Checkout() {
       message += `Dirección: ${formData.address.trim()}, ${formData.city.trim()}\n`;
       message += `Método de pago: ${isCashPayment ? 'Efectivo a contraentrega' : 'Transferencia Bancaria'}`;
 
-      const phone = import.meta.env.VITE_WHATSAPP_NUMBER || '18090000000';
+      const phone = whatsappNumber;
       const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
       setWhatsappLink(whatsappUrl);
 
@@ -563,33 +623,59 @@ export function Checkout() {
             <div className="bg-white p-8 border border-black/10 shadow-sm space-y-6">
               <h2 className="text-sm font-medium text-black uppercase tracking-widest border-b border-black/10 pb-4">Método de Pago</h2>
               <div className="grid grid-cols-1 gap-4">
-                <label className={`flex items-center p-4 border cursor-pointer transition-colors ${formData.paymentMethod === 'transfer' ? 'border-gold-400 bg-gold-400/5' : 'border-black/10 hover:bg-black/5'}`}>
-                  <input type="radio" name="paymentMethod" value="transfer" checked={formData.paymentMethod === 'transfer'} onChange={handleChange} className="sr-only" />
-                  <CreditCard className={`mr-4 ${formData.paymentMethod === 'transfer' ? 'text-gold-500' : 'text-black/40'}`} />
-                  <div>
-                    <p className="text-sm font-medium text-black uppercase tracking-widest">Transferencia Bancaria</p>
-                    <p className="text-xs text-black/60 font-light mt-1">Envíanos el comprobante por WhatsApp</p>
-                  </div>
-                </label>
+                {bankAccounts.length > 0 && (
+                  <label className={`flex items-center p-4 border cursor-pointer transition-colors ${formData.paymentMethod === 'transfer' ? 'border-gold-400 bg-gold-400/5' : 'border-black/10 hover:bg-black/5'}`}>
+                    <input type="radio" name="paymentMethod" value="transfer" checked={formData.paymentMethod === 'transfer'} onChange={handleChange} className="sr-only" />
+                    <CreditCard className={`mr-4 ${formData.paymentMethod === 'transfer' ? 'text-gold-500' : 'text-black/40'}`} />
+                    <div>
+                      <p className="text-sm font-medium text-black uppercase tracking-widest">Transferencia Bancaria</p>
+                      <p className="text-xs text-black/60 font-light mt-1">Envíanos el comprobante por WhatsApp</p>
+                    </div>
+                  </label>
+                )}
 
                 {formData.paymentMethod === 'transfer' && (
                   <div className="border border-black/10 bg-black/[0.02] p-5 space-y-3">
                     <p className="text-xs font-medium text-black uppercase tracking-widest">
                       Datos bancarios
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-black/70">
-                      <p><span className="font-medium text-black">Banco:</span> Banco Popular</p>
-                      <p><span className="font-medium text-black">Tipo:</span> Ahorros</p>
-                      <p><span className="font-medium text-black">Titular:</span> Ysabel Rosher</p>
-                      <p><span className="font-medium text-black">Cuenta:</span> {BANK_ACCOUNT_NUMBER}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleCopyAccount}
-                      className="w-full sm:w-auto px-5 py-2 bg-black text-white text-xs uppercase tracking-widest hover:bg-gold-500 hover:text-black transition-colors"
-                    >
-                      {accountCopied ? '¡Copiado!' : 'Copiar cuenta'}
-                    </button>
+                    {bankAccounts.length > 0 ? (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {bankAccounts.map((account, index) => (
+                            <button
+                              key={`${account.bank}-${account.accountNumber}-${index}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedAccountIndex(index);
+                                setAccountCopied(false);
+                              }}
+                              className={`text-left p-3 border transition-colors ${selectedAccountIndex === index ? 'border-gold-400 bg-gold-400/10' : 'border-black/10 hover:border-black/30'}`}
+                            >
+                              <span className="block text-sm font-medium text-black">{account.bank}</span>
+                              <span className="block text-xs text-black/60">{account.accountType}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {selectedAccount && (
+                          <div className="border-t border-black/10 pt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-black/70">
+                            <p><span className="font-medium text-black">Banco:</span> {selectedAccount.bank}</p>
+                            <p><span className="font-medium text-black">Tipo:</span> {selectedAccount.accountType}</p>
+                            <p><span className="font-medium text-black">Titular:</span> {selectedAccount.holder}</p>
+                            <p><span className="font-medium text-black">Cuenta:</span> {selectedAccount.accountNumber}</p>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleCopyAccount}
+                          className="w-full sm:w-auto px-5 py-2 bg-black text-white text-xs uppercase tracking-widest hover:bg-gold-500 hover:text-black transition-colors"
+                        >
+                          {accountCopied ? '¡Copiado!' : 'Copiar cuenta'}
+                        </button>
+                      </>
+                    ) : (
+                      <p className="text-sm text-black/60">No hay cuentas bancarias configuradas.</p>
+                    )}
                   </div>
                 )}
 
@@ -633,6 +719,11 @@ export function Checkout() {
             {stockError && (
               <p className="text-sm text-red-700 bg-red-50 border border-red-200 p-4">
                 {stockError}
+              </p>
+            )}
+            {settingsError && (
+              <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 p-4">
+                {settingsError}
               </p>
             )}
           </form>
@@ -696,7 +787,7 @@ export function Checkout() {
               <div className="flex justify-between text-black/70 text-sm font-light">
                 <span>Envío</span>
                 <span>
-                  {totalPrice >= 3500
+                  {totalPrice >= (storeSettings?.free_shipping_min ?? 3500)
                     ? 'Gratis (RD$0)'
                     : formData.city
                       ? formatDOP(shippingCost)

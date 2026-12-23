@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
-import { deleteProduct, fetchProducts, updateStock } from "../services/products";
+import {
+  deleteProduct,
+  fetchProducts,
+  removeProductImage,
+  updateStock,
+} from "../services/products";
 
 type StockFilter = 'Todos' | 'Stock Bajo' | 'Agotados';
 
@@ -90,9 +95,16 @@ export function AdminInventory() {
 
   const handleDelete = async (id: number) => {
     if (!window.confirm('¿Eliminar este producto del catálogo?')) return;
+    const product = products.find(current => current.id === id);
     try {
       await deleteProduct(id);
       setProducts(prev => prev.filter(product => product.id !== id));
+      try {
+        await removeProductImage(product?.img);
+      } catch (storageError) {
+        console.error('No se pudo eliminar la imagen del producto:', storageError);
+        setError('El producto fue eliminado, pero no se pudo limpiar su imagen.');
+      }
     } catch (err: any) {
       setError(err.message);
     }

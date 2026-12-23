@@ -11,6 +11,7 @@ export function AdminOrders() {
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Todos' | 'Procesando' | 'Pagado' | 'Completado' | 'Cancelado'>('Todos');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
   const handleMarkCompleted = async (id: string) => {
@@ -22,17 +23,33 @@ export function AdminOrders() {
     try {
       if (!order) throw new Error('Pedido no encontrado');
 
-      await updateOrderStatus(id, 'Completado');
-
       if (order.status === 'Procesando' && order.paymentMethod === 'transfer') {
         const allProducts = await fetchProducts();
+        const unavailableItem = order.items.find(item => {
+          const product = allProducts.find(currentProduct => currentProduct.id === item.id);
+          return !product || (product.stock ?? 0) < item.quantity;
+        });
+
+        if (unavailableItem) {
+          const product = allProducts.find(currentProduct => currentProduct.id === unavailableItem.id);
+          const availableStock = product?.stock ?? 0;
+          window.alert(
+            `No hay stock suficiente para completar este pedido. ${unavailableItem.name}: disponible ${availableStock}, requerido ${unavailableItem.quantity}.`,
+          );
+          return;
+        }
+
+        await updateOrderStatus(id, 'Completado');
+
         for (const item of order.items) {
           const product = allProducts.find(currentProduct => currentProduct.id === item.id);
           if (product) {
-            const newStock = Math.max(0, (product.stock ?? 0) - item.quantity);
+            const newStock = (product.stock ?? 0) - item.quantity;
             await updateStock(item.id, newStock);
           }
         }
+      } else {
+        await updateOrderStatus(id, 'Completado');
       }
     } catch (error) {
       console.error('Error completando el pedido:', error);
@@ -61,12 +78,41 @@ export function AdminOrders() {
 
     return matchesStatus && matchesSearch;
   });
+  const sortedOrders = [...filteredOrders].sort((first, second) => {
+    const firstTimestamp = new Date(first.created_at || 0).getTime();
+    const secondTimestamp = new Date(second.created_at || 0).getTime();
+    return sortOrder === 'newest'
+      ? secondTimestamp - firstTimestamp
+      : firstTimestamp - secondTimestamp;
+  });
 
   const getWhatsAppUrl = (order: (typeof orders)[number]) => {
     const phoneDigits = order.client.phone.replace(/\D/g, '');
     const whatsappPhone = phoneDigits.length === 10 ? `1${phoneDigits}` : phoneDigits;
     const message = `Hola ${order.client.firstName}, te contactamos por tu pedido ${order.id}. ¿Cómo podemos ayudarte?`;
     return `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(message)}`;
+  };
+
+  const getShippingWhatsAppUrl = (order: (typeof orders)[number]) => {
+    const phoneDigits = order.client.phone.replace(/\D/g, '');
+    const whatsappPhone = phoneDigits.length === 10 ? `1${phoneDigits}` : phoneDigits;
+    const message =
+      `Hola ${order.client.firstName}, ¿podrías confirmarme si estarás disponible hoy en ${order.client.address}, ${order.client.city} para recibir tu pedido ${order.id}?`;
+    return `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(message)}`;
+  };
+
+  const formatOrderDate = (order: (typeof orders)[number]) => {
+    const date = new Date(order.created_at || 0);
+    if (Number.isNaN(date.getTime())) return 'Fecha no disponible';
+    return new Intl.DateTimeFormat('es-DO', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    }).format(date);
   };
 
   const getPaymentMethodLabel = (paymentMethod: string) => {
@@ -98,20 +144,31 @@ export function AdminOrders() {
         </div>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-3 mb-4">
-        {statusFilters.map(status => (
-          <button
-            key={status}
-            onClick={() => setStatusFilter(status)}
-            className={`shrink-0 px-4 py-2 rounded-full text-xs font-medium border transition-colors ${
-              statusFilter === status
-                ? 'bg-stone-900 text-white border-stone-900'
-                : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-50'
-            }`}
-          >
-            {status}
-          </button>
-        ))}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 mb-4">
+        <div className="flex gap-2 overflow-x-auto">
+          {statusFilters.map(status => (
+            <button
+              key={status}
+              onClick={() => setStatusFilter(status)}
+              className={`shrink-0 px-4 py-2 rounded-full text-xs font-medium border transition-colors ${
+                statusFilter === status
+                  ? 'bg-stone-900 text-white border-stone-900'
+                  : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-50'
+              }`}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label="Ordenar pedidos"
+          value={sortOrder}
+          onChange={event => setSortOrder(event.target.value as 'newest' | 'oldest')}
+          className="shrink-0 px-3 py-2 border border-stone-300 rounded-md text-xs font-medium bg-white text-stone-600 focus:outline-none focus:ring-1 focus:ring-stone-500"
+        >
+          <option value="newest">Más recientes</option>
+          <option value="oldest">Más antiguos</option>
+        </select>
       </div>
 
       <div className="bg-white rounded-lg border border-stone-200 shadow-sm overflow-hidden">
@@ -129,12 +186,12 @@ export function AdminOrders() {
               </tr>
             </thead>
             <tbody className="text-sm">
-              {filteredOrders.length === 0 ? (
+              {sortedOrders.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-stone-500">No hay pedidos que coincidan.</td>
                 </tr>
               ) : (
-                filteredOrders.map(order => (
+                sortedOrders.map(order => (
                   <Fragment key={order.id}>
                     <tr
                       onClick={() => setExpandedOrderId(expandedOrderId === order.id ? null : order.id)}
@@ -211,29 +268,45 @@ export function AdminOrders() {
                           className="border-b border-stone-200"
                         >
                           <td colSpan={7} className="p-0">
-                            <div className="p-6 bg-stone-50 grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
-                              <div>
-                                <p className="font-medium text-stone-900 mb-3">Productos</p>
-                                <div className="space-y-2">
+                            <div className="p-4 sm:p-6 bg-stone-50 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 text-sm">
+                              <div className="bg-white border border-stone-200 rounded-lg p-4 sm:p-5">
+                                <p className="font-medium text-stone-900 mb-4">Productos</p>
+                                <div className="space-y-3">
                                   {order.items.map(item => (
-                                    <div key={item.id} className="flex justify-between gap-4 text-stone-600">
+                                    <div key={item.id} className="flex justify-between gap-4 py-2 border-b border-stone-100 last:border-0 text-stone-600">
                                       <span>{item.quantity} × {item.name}</span>
                                       <span>{formatDOP(item.price * item.quantity)}</span>
                                     </div>
                                   ))}
                                 </div>
                               </div>
-                              <div className="space-y-3 text-stone-600">
-                                <p><span className="font-medium text-stone-900">Teléfono:</span> {order.client.phone}</p>
-                                <p><span className="font-medium text-stone-900">Dirección:</span> {order.client.address}, {order.client.city}</p>
-                                <a
-                                  href={getWhatsAppUrl(order)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-2 text-green-700 hover:text-green-800"
-                                >
-                                  <MessageCircle size={16} /> Abrir WhatsApp
-                                </a>
+                              <div className="bg-white border border-stone-200 rounded-lg p-4 sm:p-5">
+                                <p className="font-medium text-stone-900 mb-4">Datos de Entrega y Fecha/Hora</p>
+                                <div className="space-y-3 text-stone-600">
+                                  <p><span className="font-medium text-stone-900">Teléfono:</span> {order.client.phone}</p>
+                                  <p><span className="font-medium text-stone-900">Dirección:</span> {order.client.address}, {order.client.city}</p>
+                                  <p><span className="font-medium text-stone-900">Fecha y hora:</span> {formatOrderDate(order)}</p>
+                                </div>
+                                <div className="flex flex-wrap gap-3 mt-4">
+                                  <a
+                                    href={getWhatsAppUrl(order)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-green-50 text-green-800 border border-green-200 rounded-md hover:bg-green-100 transition-colors"
+                                  >
+                                    <MessageCircle size={16} /> Contactar cliente
+                                  </a>
+                                  {(order.status === 'Pagado' || order.status === 'Procesando') && (
+                                    <a
+                                      href={getShippingWhatsAppUrl(order)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-md hover:bg-emerald-700 transition-colors"
+                                    >
+                                      <MessageCircle size={16} /> Avisar envío por WhatsApp
+                                    </a>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </td>
@@ -246,9 +319,9 @@ export function AdminOrders() {
             </tbody>
           </table>
         </div>
-        {filteredOrders.length > 0 && (
+        {sortedOrders.length > 0 && (
           <div className="p-4 border-t border-stone-200 text-sm text-stone-500 flex justify-between items-center">
-            <span>Mostrando 1 a {filteredOrders.length} de {filteredOrders.length} pedidos</span>
+            <span>Mostrando 1 a {sortedOrders.length} de {sortedOrders.length} pedidos</span>
             <div className="flex gap-2">
               <button className="px-3 py-1 border border-stone-300 rounded hover:bg-stone-50" disabled>Anterior</button>
               <button className="px-3 py-1 border border-stone-300 rounded hover:bg-stone-50 bg-white" disabled>Siguiente</button>

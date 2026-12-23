@@ -1,7 +1,7 @@
 ﻿import { supabase } from '../lib/supabase';
 import { Order } from '../context/OrderContext';
 
-export async function insertOrder(order: Order): Promise<void> {
+export async function insertOrder(order: Order): Promise<boolean> {
   const { error: orderError } = await supabase.from('orders').insert({
     id: order.id,
     date: order.date,
@@ -14,8 +14,12 @@ export async function insertOrder(order: Order): Promise<void> {
     status: order.status,
     total: order.total,
     payment_method: order.paymentMethod,
+    stripe_session_id: order.stripeSessionId ?? null,
   });
-  if (orderError) throw orderError;
+  if (orderError) {
+    if (orderError.code === '23505') return false;
+    throw orderError;
+  }
 
   const items = order.items.map((item) => ({
     order_id: order.id,
@@ -27,6 +31,7 @@ export async function insertOrder(order: Order): Promise<void> {
   }));
   const { error: itemsError } = await supabase.from('order_items').insert(items);
   if (itemsError) throw itemsError;
+  return true;
 }
 
 export async function fetchOrders(): Promise<Order[]> {
@@ -40,6 +45,7 @@ export async function fetchOrders(): Promise<Order[]> {
   return (data || []).map((row: any) => ({
     id: row.id,
     date: row.date,
+    created_at: row.created_at || row.date || '',
     client: {
       firstName: row.client_first_name,
       lastName: row.client_last_name,
@@ -58,6 +64,7 @@ export async function fetchOrders(): Promise<Order[]> {
     })),
     total: Number(row.total),
     paymentMethod: row.payment_method,
+    stripeSessionId: row.stripe_session_id || undefined,
   }));
 }
 

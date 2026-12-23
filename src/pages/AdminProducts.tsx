@@ -7,6 +7,7 @@ import {
   updateProduct,
   uploadProductImage,
   getNextProductId,
+  removeProductImage,
 } from "../services/products";
 
 const CATEGORIES = ["Jabones", "Perfumes", "Velas", "Esencias", "Cuidado Personal", "Ambiente"];
@@ -28,6 +29,9 @@ const EMPTY_FORM: ProductForm = {
   img: "",
   desc: "",
 };
+
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_IMAGE_SIZE = 3 * 1024 * 1024;
 
 export function AdminProducts() {
   const navigate = useNavigate();
@@ -77,10 +81,19 @@ export function AdminProducts() {
   const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Solo se permiten imágenes");
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      setError("Solo se permiten imágenes JPG, PNG o WEBP");
+      event.target.value = "";
+      setImageFile(null);
       return;
     }
+    if (file.size > MAX_IMAGE_SIZE) {
+      setError("La imagen debe pesar máximo 3 MB");
+      event.target.value = "";
+      setImageFile(null);
+      return;
+    }
+    setError("");
     setImageFile(file);
     setImagePreview(URL.createObjectURL(file));
   };
@@ -114,6 +127,9 @@ export function AdminProducts() {
           img,
           desc: form.desc.trim(),
         });
+        if (imageFile && form.img && form.img !== img) {
+          await removeProductImage(form.img);
+        }
       } else {
         const id = await getNextProductId();
         await insertProduct({
@@ -181,7 +197,7 @@ export function AdminProducts() {
 
           <div>
             <label className="block text-xs font-medium text-stone-700 mb-1">Foto del producto</label>
-            <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageChange} className="sr-only" />
+            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageChange} className="sr-only" />
             <button type="button" onClick={() => fileInputRef.current?.click()} className="w-full sm:w-auto px-4 py-2.5 rounded border border-stone-300 bg-black text-white text-xs uppercase tracking-widest hover:bg-gold-500 hover:text-black">
               {imagePreview ? 'Cambiar foto' : 'Subir foto'}
             </button>

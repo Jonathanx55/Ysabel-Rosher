@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 export interface Order {
   id: string;
   date: string;
+  created_at: string;
   client: {
     firstName: string;
     lastName: string;
@@ -18,11 +19,14 @@ export interface Order {
   items: CartItem[];
   total: number;
   paymentMethod: string;
+  stripeSessionId?: string;
 }
 
 interface OrderContextType {
   orders: Order[];
-  addOrder: (order: Omit<Order, 'date'>) => Promise<Order>;
+  addOrder: (
+    order: Omit<Order, 'date' | 'created_at'>,
+  ) => Promise<{ order: Order; inserted: boolean }>;
   updateOrderStatus: (id: string, status: Order['status']) => Promise<void>;
 }
 
@@ -60,14 +64,20 @@ export function OrderProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const addOrder = async (orderData: Omit<Order, 'date'>) => {
+  const addOrder = async (
+    orderData: Omit<Order, 'date' | 'created_at'>,
+  ) => {
+    const now = new Date().toISOString();
     const newOrder: Order = {
       ...orderData,
-      date: new Date().toISOString(),
+      date: now,
+      created_at: now,
     };
-    await insertOrder(newOrder);
-    setOrders(prev => [newOrder, ...prev]);
-    return newOrder;
+    const inserted = await insertOrder(newOrder);
+    if (inserted) {
+      setOrders(prev => [newOrder, ...prev]);
+    }
+    return { order: newOrder, inserted };
   };
 
   const handleUpdateOrderStatus = async (id: string, status: Order['status']) => {

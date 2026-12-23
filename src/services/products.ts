@@ -98,3 +98,35 @@ export async function updateStock(id: number, stock: number): Promise<void> {
     .eq('id', id);
   if (error) throw error;
 }
+
+export async function removeProductImage(imageUrl?: string): Promise<void> {
+  if (!imageUrl) return;
+
+  try {
+    const url = new URL(imageUrl);
+    const marker = '/storage/v1/object/public/productos/';
+    const markerIndex = url.pathname.indexOf(marker);
+    if (markerIndex === -1) return;
+
+    const fileName = decodeURIComponent(
+      url.pathname.slice(markerIndex + marker.length),
+    );
+    if (!fileName) return;
+
+    const { error } = await supabase.storage
+      .from('productos')
+      .remove([fileName]);
+    if (error) throw error;
+  } catch (error) {
+    if (error instanceof TypeError) return;
+    throw error;
+  }
+}
+
+export async function decrementStock(productId: number, qty: number): Promise<void> {
+  const { error } = await supabase.rpc('decrement_stock', {
+    product_id: productId,
+    qty,
+  });
+  if (error) throw error;
+}
