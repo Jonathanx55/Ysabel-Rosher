@@ -24,6 +24,7 @@ import { AdminClients } from "./pages/AdminClients";
 import { AdminOrders } from "./pages/AdminOrders";
 import { AdminProducts } from "./pages/AdminProducts";
 import { AdminInventory } from "./pages/AdminInventory";
+import { AdminMessages } from "./pages/AdminMessages";
 import { NotFound } from "./pages/NotFound";
 
 function ScrollToTop() {
@@ -63,6 +64,7 @@ export default function App() {
             <Route path="/admin/orders" element={<AdminOrders />} />
             <Route path="/admin/products" element={<AdminProducts />} />
             <Route path="/admin/inventory" element={<AdminInventory />} />
+            <Route path="/admin/messages" element={<AdminMessages />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>

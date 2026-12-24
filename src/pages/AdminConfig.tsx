@@ -13,6 +13,9 @@ const DEFAULT_SETTINGS: StoreSettings = {
   store_name: 'Ysabel Rosher',
   short_description: 'Esencias y detalles artesanales para armonizar tu hogar y tu piel.',
   whatsapp_number: '18090000000',
+  contact_email: '',
+  contact_phone: '',
+  contact_address: '',
   bank_accounts: [],
   shipping_sd: 200,
   shipping_interior: 350,
@@ -166,6 +169,18 @@ export function AdminConfig() {
               <div>
                 <label htmlFor="whatsapp-number" className="block text-xs font-medium text-stone-700 mb-1">Número de WhatsApp de pedidos</label>
                 <input id="whatsapp-number" value={config.whatsapp_number} onChange={event => setConfig(prev => ({ ...prev, whatsapp_number: event.target.value }))} className={inputClassName} placeholder="18090000000" />
+              </div>
+              <div>
+                <label htmlFor="contact-email" className="block text-xs font-medium text-stone-700 mb-1">Correo de contacto</label>
+                <input id="contact-email" type="email" value={config.contact_email} onChange={event => setConfig(prev => ({ ...prev, contact_email: event.target.value }))} className={inputClassName} placeholder="contacto@ysabelrosher.com" />
+              </div>
+              <div>
+                <label htmlFor="contact-phone" className="block text-xs font-medium text-stone-700 mb-1">Teléfono de contacto</label>
+                <input id="contact-phone" value={config.contact_phone} onChange={event => setConfig(prev => ({ ...prev, contact_phone: event.target.value }))} className={inputClassName} placeholder="+1 (809) 000-0000" />
+              </div>
+              <div>
+                <label htmlFor="contact-address" className="block text-xs font-medium text-stone-700 mb-1">Dirección de contacto</label>
+                <input id="contact-address" value={config.contact_address} onChange={event => setConfig(prev => ({ ...prev, contact_address: event.target.value }))} className={inputClassName} placeholder="Santo Domingo, República Dominicana" />
               </div>
             </div>
           ))}

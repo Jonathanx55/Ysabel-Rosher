@@ -12,6 +12,9 @@ export interface StoreSettings {
   store_name: string;
   short_description: string;
   whatsapp_number: string;
+  contact_email: string;
+  contact_phone: string;
+  contact_address: string;
   bank_accounts: BankAccount[];
   shipping_sd: number;
   shipping_interior: number;

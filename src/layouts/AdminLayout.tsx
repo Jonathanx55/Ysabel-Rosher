@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, ShoppingCart, Settings, ArrowLeft, Menu, X, LogOut, Package, Boxes } from "lucide-react";
+import { LayoutDashboard, Users, ShoppingCart, Settings, ArrowLeft, Menu, X, LogOut, Package, Boxes, MessageSquare } from "lucide-react";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { supabase } from "../lib/supabase";
@@ -9,6 +9,7 @@ export function AdminLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [unreadCount, setUnreadCount] = useState(0);
   const location = useLocation();
 
   useEffect(() => {
@@ -30,6 +31,38 @@ export function AdminLayout() {
       authListener.subscription.unsubscribe();
     };
   }, [navigate]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let isMounted = true;
+
+    const loadUnreadCount = async () => {
+      const { count, error } = await supabase
+        .from('contact_messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_read', false);
+      if (error) {
+        console.error('Error cargando mensajes sin leer:', error);
+        return;
+      }
+      if (isMounted) setUnreadCount(count ?? 0);
+    };
+
+    loadUnreadCount();
+    const channel = supabase
+      .channel('admin-message-count')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'contact_messages' },
+        loadUnreadCount,
+      )
+      .subscribe();
+
+    return () => {
+      isMounted = false;
+      supabase.removeChannel(channel);
+    };
+  }, [isAuthenticated]);
 
   if (checkingAuth) {
     return null;
@@ -72,6 +105,14 @@ export function AdminLayout() {
         </Link>
         <Link to="/admin/clients" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
           <Users size={16} /> Clientes
+        </Link>
+        <Link to="/admin/messages" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
+          <MessageSquare size={16} /> Mensajes
+          {unreadCount > 0 && (
+            <span className="ml-auto min-w-5 h-5 px-1 rounded-full bg-gold-500 text-black text-[10px] font-bold flex items-center justify-center">
+              {unreadCount}
+            </span>
+          )}
         </Link>
         <Link to="/admin/control" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 rounded-none hover:bg-gold-500 hover:text-black transition-colors uppercase text-xs tracking-widest">
           <Settings size={16} /> General

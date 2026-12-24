@@ -143,6 +143,21 @@ export function UserLayout() {
         <p className="font-light text-white/60 text-sm tracking-wide">
           {storeSettings?.short_description || 'Esencias y Cuidados Artesanales.'}
         </p>
+        {(storeSettings?.contact_email || storeSettings?.contact_phone || storeSettings?.contact_address) && (
+          <div className="mt-5 flex flex-col sm:flex-row justify-center gap-2 sm:gap-6 text-xs text-white/60">
+            {storeSettings.contact_email && (
+              <a href={`mailto:${storeSettings.contact_email}`} className="hover:text-gold-400 transition-colors">
+                {storeSettings.contact_email}
+              </a>
+            )}
+            {storeSettings.contact_phone && (
+              <a href={`tel:${storeSettings.contact_phone.replace(/\D/g, '')}`} className="hover:text-gold-400 transition-colors">
+                {storeSettings.contact_phone}
+              </a>
+            )}
+            {storeSettings.contact_address && <span>{storeSettings.contact_address}</span>}
+          </div>
+        )}
         <div className="mt-8 flex justify-center gap-8 text-xs uppercase tracking-widest flex-wrap px-4">
           <Link to="/faq" className="text-white/60 hover:text-gold-400 transition-colors">Preguntas Frecuentes</Link>
           <Link to="/contact" className="text-white/60 hover:text-gold-400 transition-colors">Contacto</Link>
